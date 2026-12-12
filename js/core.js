@@ -726,6 +726,13 @@ window.S = window.S || {};
     floats.push({ str: String(str), x, y, color: color || '#f4e9d8', t: 0, life: 1.1 });
   };
 
+  // M-näppäimen ilmoitus ylhäällä keskellä; edellinen ilmoitus korvataan, ettei pinoudu
+  function muteNote(off) {
+    for (let i = floats.length - 1; i >= 0; i--) if (floats[i].muteNote) floats.splice(i, 1);
+    S.floatText(off ? 'Äänet pois' : 'Äänet päällä', S.W / 2, 44, off ? '#ffb070' : '#9be36a');
+    if (floats.length) floats[floats.length - 1].muteNote = true;
+  }
+
   function drawFloats(ctx) {
     const ga = ctx.globalAlpha;
     for (const f of floats) {
@@ -892,7 +899,10 @@ window.S = window.S || {};
       inp.keys.add(e.code);
       keysPressed.add(e.code);
       if (e.code === 'KeyM' && S.audio && S.audio.toggleMute) {
-        try { S.audio.toggleMute(); } catch (err) { report('audio.toggleMute', err); }
+        try {
+          const r = S.audio.toggleMute();
+          muteNote(typeof S.audio.muted === 'boolean' ? S.audio.muted : !!r);
+        } catch (err) { report('audio.toggleMute', err); }
       }
     });
     window.addEventListener('keyup', (e) => { inp.keys.delete(e.code); });

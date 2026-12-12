@@ -627,6 +627,7 @@
     sh.orderReady = false;
     S.state.today.visitors++;
     sfx('bell');
+    sfx('door');
   }
 
   function acceptOrder() {
@@ -971,7 +972,7 @@
     }
     const customer = { typeId: 'traveler', type: MERCHANT_TYPE, name: S.pick(MERCHANT_NAMES), look, patience: 1, mood: 'happy', warned: false };
     sh.order = { id: ++sh.seq, merchant: true, customer, offers, item: null, material: null, wish: null, repair: false };
-    S.shop.current = null;
+    S.shop.current = sh.order;   // audio valitsee 'merchant'-kappaleen tästä (S.shop.current.merchant)
     sh.phase = 'enter';
     sh.walkT = 0;
     sh.cx = DOOR_X;
@@ -981,6 +982,7 @@
     sh.orderReady = false;
     sh.mSel = 0;
     sfx('bell');
+    sfx('door');
     safeSave();
     return true;
   }
@@ -1007,6 +1009,7 @@
     of.bought = true;
     o.customer.mood = 'happy';
     say(S.pick(['Viisas valinta, mestari!', 'Hyvä kauppa! Tästä on teille iloa pitkään.', 'Kas niin. Pitäkää se hyvässä tallessa.']));
+    sfx('buy');
     sfx('coin');
     sfx('upgrade');
     S.shake(2);
@@ -1060,7 +1063,7 @@
     if (!st) return;
     const sc = S.scene;
     if (sc !== 'shop' && sc !== 'forge') return;
-    if (sc === 'shop' && sh.menu) return;
+    if (sc === 'shop' && (sh.menu || cfg.open)) return;   // tauko / asetukset: aika seisoo
 
     let mult = 1;
     if (sc === 'shop' && sh.phase === 'gap' && st.clock >= CLOSE_NEW) mult = 8;
@@ -1158,6 +1161,155 @@
   };
 
   // ------------------------------------------------------------------
+  // Asetukset-dialogi (alkuvalikosta ja kaupan Esc-valikosta)
+  // ------------------------------------------------------------------
+  const cfg = { open: false, openF: -1, drag: null, testT: -1 };
+  const volLocal = { music: 0.5, sfx: 0.8 };   // näytetään, jos S.audio.getVol puuttuu
+
+  function openSettings() {
+    cfg.open = true;
+    cfg.openF = (S.time && S.time.frame) || 0;
+    cfg.drag = null;
+  }
+  function closeSettings() { cfg.open = false; cfg.drag = null; }
+
+  function getVol(kind) {
+    const a = S.audio;
+    if (a && typeof a.getVol === 'function') {
+      const v = Number(safe(() => a.getVol(kind), NaN));
+      if (isFinite(v)) return clamp(v, 0, 1);
+    }
+    return volLocal[kind];
+  }
+  function setVol(kind, v) {
+    v = clamp(Math.round(v * 100) / 100, 0, 1);
+    volLocal[kind] = v;
+    const a = S.audio;
+    if (a && typeof a.setVol === 'function') safe(() => a.setVol(kind, v));
+  }
+  function isMuted() { return !!(S.audio && S.audio.muted); }
+  function setMuted(m) {
+    const a = S.audio;
+    if (!a) return;
+    if (typeof a.setMuted === 'function') safe(() => a.setMuted(!!m));
+    else if (typeof a.toggleMute === 'function' && !!a.muted !== !!m) safe(() => a.toggleMute());
+  }
+  // efektiliu'un testiääni korkeintaan 5 krt/s
+  function testSfx() {
+    const t = (S.time && S.time.t) || 0;
+    if (cfg.testT >= 0 && t >= cfg.testT && t - cfg.testT < 0.2) return;
+    cfg.testT = t;
+    sfx('hammer');
+  }
+
+  // yksi säädinrivi: nimi, [-], palkki, [+], prosentti
+  function volRow(kind, label, x, y, w, live) {
+    const inp = S.input;
+    const rh = 18;
+    const bx = x + 64, bw = 18;           // miinus-nappi
+    const tx = bx + bw + 8;               // palkin alku
+    const pw = 58;                        // plus-napille ja prosentille varattu tila
+    const tw2 = w - (tx - x) - pw - 8;    // palkin leveys
+    const px = tx + tw2 + 8;              // plus-nappi
+    S.text(label, x, y + 6, { color: COL.light });
+
+    let v = getVol(kind);
+    const step = (d) => {
+      const nv = clamp(Math.round((v + d) * 10) / 10, 0, 1);
+      if (nv !== v) { setVol(kind, nv); v = nv; if (kind === 'sfx') testSfx(); }
+    };
+    if (S.button('set_' + kind + '_dn', bx, y, bw, rh, '-', { small: true, enabled: v > 0 }) && live) step(-0.1);
+    if (S.button('set_' + kind + '_up', px, y, bw, rh, '+', { small: true, enabled: v < 1 }) && live) step(0.1);
+
+    // vetäminen: koko palkin alue (myös hieman sen ympäriltä)
+    const hit = S.hover(tx - 4, y - 2, tw2 + 8, rh + 4);
+    if (live && inp.pressed && hit) cfg.drag = kind;
+    if (cfg.drag === kind) {
+      if (!inp.down && !inp.pressed) cfg.drag = null;
+      else {
+        const nv = clamp(Math.round((inp.x - tx) / tw2 * 100) / 100, 0, 1);
+        if (nv !== v || inp.pressed) {
+          if (nv !== v) setVol(kind, nv);
+          v = nv;
+          if (kind === 'sfx') testSfx();
+        }
+      }
+    }
+
+    // ura
+    const ty = y + 6, th = 6;
+    S.rect(tx - 1, ty - 1, tw2 + 2, th + 2, '#140a05');
+    S.rect(tx, ty, tw2, th, '#2a1a0e');
+    S.rect(tx, ty, tw2, 1, '#1a0f07');
+    const fw = Math.round(tw2 * v);
+    if (fw > 0) {
+      const muted = isMuted();
+      S.rect(tx, ty, fw, th, muted ? '#6a5a48' : '#d08a34');
+      S.rect(tx, ty, fw, 1, muted ? '#8a7860' : '#ffc060');
+      S.rect(tx, ty + th - 1, fw, 1, muted ? '#4a3e32' : '#8a4e1c');
+    }
+    // asteikkoviivat 10 %:n välein
+    for (let i = 1; i < 10; i++) S.rect(tx + Math.round(tw2 * i / 10), ty + th + 2, 1, i === 5 ? 3 : 2, '#5a4028');
+    // nuppi (pieni rautalaatta)
+    const kx = Math.round(tx + tw2 * v) - 3, ky = y + 1;
+    const hot = cfg.drag === kind || (live && hit);
+    S.rect(kx, ky, 7, 16, '#140a05');
+    S.rect(kx + 1, ky + 1, 5, 14, hot ? '#d8cfc4' : '#a89c90');
+    S.rect(kx + 1, ky + 1, 5, 1, '#f4ece0');
+    S.rect(kx + 1, ky + 14, 5, 1, '#5a524a');
+    S.rect(kx + 3, ky + 4, 1, 8, '#6a6058');
+
+    S.text(Math.round(v * 100) + ' %', x + w, y + 6, { align: 'right', color: isMuted() ? COL.dim : COL.gold });
+  }
+
+  // pikselityylinen valintaruutu
+  function checkbox(label, x, y, on, live) {
+    const inp = S.input;
+    const lw = tw(label);
+    const hit = S.hover(x - 2, y - 2, 12 + 8 + lw + 4, 16);
+    const hot = live && hit;
+    S.rect(x, y, 12, 12, hot ? '#f0c050' : '#140a05');
+    S.rect(x + 1, y + 1, 10, 10, '#2a1a0e');
+    S.rect(x + 1, y + 1, 10, 1, '#1a0f07');
+    S.rect(x + 1, y + 1, 1, 10, '#1a0f07');
+    S.rect(x + 1, y + 10, 10, 1, '#5a4028');
+    S.rect(x + 10, y + 1, 1, 10, '#5a4028');
+    if (on) {
+      // väkänen 2 px paksuna
+      const pts = [[2, 5], [3, 6], [4, 7], [5, 6], [6, 5], [7, 4], [8, 3]];
+      for (const [px, py] of pts) {
+        S.rect(x + px + 1, y + py + 1, 2, 2, '#140a05');
+        S.rect(x + px, y + py, 2, 2, COL.gold);
+      }
+    }
+    S.text(label, x + 20, y + 3, { color: hot ? '#fff8e6' : COL.light });
+    if (live && inp.pressed && hit) { sfx('click'); return true; }
+    return false;
+  }
+
+  // piirtää dialogin ja käsittelee sen syötteen; kutsu näkymän draw'n lopussa
+  function drawSettings(ctx) {
+    if (!cfg.open) return;
+    const live = ((S.time && S.time.frame) || 0) !== cfg.openF;   // avausframella ei syötettä
+    dim(0.6);
+    const w = 320, h = 164, x = (S.W - w) / 2, y = 98;
+    S.panel(x, y, w, h, 'stone');
+    S.text('Asetukset', S.W / 2, y + 12, { align: 'center', scale: 2, color: COL.gold });
+    S.rect(x + 20, y + 34, w - 40, 1, 'rgba(0,0,0,0.45)');
+    S.rect(x + 20, y + 35, w - 40, 1, 'rgba(255,235,210,0.10)');
+
+    volRow('music', 'Musiikki', x + 20, y + 46, w - 40, live);
+    volRow('sfx', 'Efektit', x + 20, y + 74, w - 40, live);
+    const m = isMuted();
+    if (checkbox('Mykistä kaikki', x + 20, y + 104, m, live)) setMuted(!m);
+    S.text('(M)', x + w - 20, y + 107, { align: 'right', color: COL.dim });
+
+    if (S.button('set_close', S.W / 2 - 60, y + h - 34, 120, 22, 'Sulje (Esc)', { hotkey: 'Escape' }) && live) {
+      closeSettings();
+    }
+  }
+
+  // ------------------------------------------------------------------
   // SCENE: title
   // ------------------------------------------------------------------
   const ti = { t: 0, confirm: false, info: null, ember: 0 };
@@ -1192,7 +1344,7 @@
         if (s) ti.info = 'Päivä ' + (s.day || 1) + ', ' + money(s.money || 0) + ', ' + (tierOf(s.rep || 0) || {}).name;
       }
     },
-    exit() { ti.confirm = false; },
+    exit() { ti.confirm = false; closeSettings(); },
     update(dt) {
       ti.t += dt;
       ti.ember -= dt;
@@ -1218,17 +1370,20 @@
       drawItem(ctx, 'sword', 'steel', S.W / 2, 118, { scale: 2, quality: 100 });
 
       const has = !!ti.info;
-      const interactive = !ti.confirm;
+      const interactive = !ti.confirm && !cfg.open;
       const bx = S.W / 2 - 75;
+      const setY = has ? 228 : 182;   // Asetukset: Jatka-napin ja tallennustiedon alle
       if (interactive) {
         if (S.button('title_new', bx, 150, 150, 24, 'Uusi peli', { hotkey: has ? undefined : 'Enter' })) {
           if (has) ti.confirm = true;
           else startNewGame();
         }
         if (has && S.button('title_cont', bx, 182, 150, 24, 'Jatka', { hotkey: 'Enter' })) continueGame();
+        if (S.button('title_set', bx, setY, 150, 24, 'Asetukset')) openSettings();
       } else {
         S.panel(bx, 150, 150, 24, 'dark');
         if (has) S.panel(bx, 182, 150, 24, 'dark');
+        S.panel(bx, setY, 150, 24, 'dark');
       }
       if (has) S.text(ti.info, S.W / 2, 212, { align: 'center', color: COL.dim });
 
@@ -1248,6 +1403,7 @@
         if (S.button('title_yes', x + 20, y + 62, 130, 24, 'Kyllä, uusi peli')) startNewGame();
         if (S.button('title_no', x + w - 150, y + 62, 130, 24, 'Peruuta', { hotkey: 'Escape' })) ti.confirm = false;
       }
+      drawSettings(ctx);
     },
   };
 
@@ -1259,6 +1415,7 @@
       p = p || {};
       ensureState();
       sh.menu = false;
+      closeSettings();
       sh.skipFrame = false;
       if (p.fromForge) {
         handleForgeReturn(p.result);
@@ -1272,9 +1429,10 @@
         safe(() => rollMerchant());
       }
     },
-    exit() { sh.menu = false; },
+    exit() { sh.menu = false; closeSettings(); },
     update(dt) {
       sh.t += dt;
+      if (cfg.open) return;   // asetusdialogi käsittelee syötteen (myös Escin) draw'ssa
       if (S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
       if (sh.menu) return;
       if (sh.banner > 0) sh.banner -= dt;
@@ -1358,7 +1516,7 @@
     },
     draw(ctx) {
       const t = (S.time && S.time.t) || sh.t;
-      const interactive = !sh.menu;
+      const interactive = !sh.menu && !cfg.open;
       drawBG(ctx, t);
 
       const o = sh.order;
@@ -1410,7 +1568,8 @@
 
       S.hud(ctx);
 
-      if (sh.menu) drawMenu(ctx);
+      if (sh.menu && !cfg.open) drawMenu(ctx);
+      drawSettings(ctx);
       sh.skipFrame = false;
     },
   };
@@ -1706,11 +1865,12 @@
 
   function drawMenu(ctx) {
     dim(0.6);
-    const w = 240, h = 132, x = (S.W - w) / 2, y = 100;
+    const w = 240, h = 164, x = (S.W - w) / 2, y = 98;
     S.panel(x, y, w, h, 'stone');
     S.text('Tauko', S.W / 2, y + 12, { align: 'center', scale: 2, color: COL.gold });
     if (S.button('menu_cont', x + 30, y + 40, w - 60, 24, 'Jatka')) { sh.menu = false; }
-    if (S.button('menu_quit', x + 30, y + 72, w - 60, 24, 'Tallenna ja lopeta')) {
+    if (S.button('menu_set', x + 30, y + 72, w - 60, 24, 'Asetukset')) openSettings();
+    if (S.button('menu_quit', x + 30, y + 104, w - 60, 24, 'Tallenna ja lopeta')) {
       sh.menu = false;
       resetShop();
       safeSave();
@@ -1718,7 +1878,7 @@
       return;
     }
     const risky = ['deliver', 'haggle'].indexOf(sh.phase) >= 0;
-    S.text(risky ? 'Kesken oleva kauppa menetetään.' : 'Esc: jatka', S.W / 2, y + 106, { align: 'center', color: risky ? COL.red : COL.dim });
+    S.text(risky ? 'Kesken oleva kauppa menetetään.' : 'Esc: jatka', S.W / 2, y + 138, { align: 'center', color: risky ? COL.red : COL.dim });
   }
 
   // ------------------------------------------------------------------
@@ -2027,6 +2187,7 @@
     st.today.recipes = (st.today.recipes || 0) + r.price;
     if (de.snap) de.snap.recipes = (de.snap.recipes || 0) + r.price;   // dayEnd-yhteenveto ajan tasalle
     learn(r.id);
+    sfx('buy');
     sfx('coin');
     sfx('upgrade');
     S.shake(2);
@@ -2068,7 +2229,7 @@
         const fresh = tabs[i].list.some((r) => !knows(r.id) && (st.rep || 0) >= r.minRep);
         const lab = tabs[i].label + (fresh ? ' *' : '');
         if (S.button('rc_tab' + i, tx0 + i * (tabW + gap), py + 28, tabW, 18, lab, { small: true, active: rc.tab === i, hotkey: 'Digit' + (i + 1) })) {
-          if (rc.tab !== i) rc.page = 0;
+          if (rc.tab !== i) { rc.page = 0; sfx('scroll'); }
           rc.tab = i;
         }
       }
@@ -2078,7 +2239,9 @@
       const wh = (S.input && S.input.wheel) || 0;
       if (wh && rc.t - rc.wheelT > 0.25) {
         rc.wheelT = rc.t;
-        rc.page += wh > 0 ? 1 : -1;
+        const np = clamp(clamp(rc.page, 0, pages - 1) + (wh > 0 ? 1 : -1), 0, pages - 1);
+        if (np !== rc.page) sfx('scroll');
+        rc.page = np;
       }
       rc.page = clamp(rc.page, 0, pages - 1);
 
@@ -2116,9 +2279,9 @@
 
       const fy = py + ph - 30;
       if (pages > 1) {
-        if (S.button('rc_prev', px + 20, fy, 30, 22, '<', { enabled: rc.page > 0, hotkey: 'ArrowLeft' }) && rc.page > 0) rc.page--;
+        if (S.button('rc_prev', px + 20, fy, 30, 22, '<', { enabled: rc.page > 0, hotkey: 'ArrowLeft' }) && rc.page > 0) { rc.page--; sfx('scroll'); }
         S.text('Sivu ' + (rc.page + 1) + '/' + pages, px + 92, fy + 7, { align: 'center', color: COL.muted });
-        if (S.button('rc_next', px + 134, fy, 30, 22, '>', { enabled: rc.page < pages - 1, hotkey: 'ArrowRight' }) && rc.page < pages - 1) rc.page++;
+        if (S.button('rc_next', px + 134, fy, 30, 22, '>', { enabled: rc.page < pages - 1, hotkey: 'ArrowRight' }) && rc.page < pages - 1) { rc.page++; sfx('scroll'); }
       }
       if (S.button('rc_back', S.W / 2 - 70, fy, 140, 22, 'Takaisin', { hotkey: 'Escape' })) {
         S.setScene(rc.from === 'dayEnd' ? 'dayEnd' : rc.from, { back: true });
