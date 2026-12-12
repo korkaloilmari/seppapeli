@@ -1,0 +1,1520 @@
+// Sepän paja - SHOP: scenet title, shop, dayEnd, upgrades + HUD, asiakkaat, tinkiminen
+(() => {
+  'use strict';
+  const S = window.S = window.S || {};
+
+  // ------------------------------------------------------------------
+  // Vakiot
+  // ------------------------------------------------------------------
+  const CX = 170;            // asiakkaan paikka tiskillä (keskikohta)
+  // asiakkaan jalkojen y tiskin takana (tiski y 255 peittää alaosan, kädet nojaavat tiskiin)
+  const feetY = () => (S.spr && S.spr.CUSTOMER_SIZE && S.spr.CUSTOMER_SIZE.shopFeetY) || 275;
+  // ovi drawShopBG:ssä: aukko x 150..216, y 92..227; kynnys = lattian raja
+  const DOOR = { x: 150, y: 92, w: 66, h: 135, cx: 183, sill: 226 };
+  const DOOR_X = DOOR.cx;    // mistä asiakas tulee / minne lähtee
+  const ENTER_A = 0.9, ENTER_B = 1.2;   // ovella kävely (rajattu oviaukkoon), sitten tiskille
+  const EXIT_B = 1.0, EXIT_A = 0.8;     // tiskiltä ovelle, sitten ulos oviaukon läpi
+  const DAY_START = 480;     // 08:00
+  const CLOSE_NEW = 1050;    // 17:30 - ei uusia asiakkaita
+  const DAY_END = 1080;      // 18:00
+  const FORGE_CLOCK_RATE = 0.5;  // pelimin / s takoessa (kaupassa 1 / 0.7)
+  const LOW_MONEY = 10;          // upgrades: varoita jos osto veisi rahat tämän alle
+  const MAX_ROUNDS = 3;
+  const CPS = 55;            // kirjoituskone-efektin nopeus (merkkiä/s)
+  // puhekuplan alareuna + 10 px häntä jää hahmon pään/hatun yläpuolelle (pää y ~177, hatut ~163-171)
+  const BUBBLE_X = 18, BUBBLE_W = 388, BUBBLE_BOTTOM = 158, MAX_LINES = 12;
+  const CARD_X = 418, CARD_Y = 26, CARD_W = 212, CARD_H = 228;
+  const ITEM_X = 330, ITEM_Y = 248;     // esineen paikka tiskillä (efektien keskikohta)
+  const COUNTER_REST = 264;             // esineen alareuna tiskin pöytälevyllä (levy y 255..267)
+  // paperipaneelin värit (core.js PANEL_PAINTERS.paper): sisus ja ääriviiva
+  const PAPER_FILL = '#e8d6ae', PAPER_EDGE = '#3a2414';
+
+  const COL = {
+    light: '#f4e9d8', gold: '#ffd36a', muted: '#bfa888', dim: '#8a7860',
+    red: '#ff7a6a', green: '#9be36a', yellow: '#e8d060', ink: '#2b1a0e', inkSoft: '#5a4028',
+  };
+
+  // ------------------------------------------------------------------
+  // Yleiset apurit
+  // ------------------------------------------------------------------
+  const D = () => S.data || {};
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const easeOut = (p) => 1 - (1 - p) * (1 - p);
+  const easeIn = (p) => p * p;
+
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function hasSpr(name) { return !!(S.spr && typeof S.spr[name] === 'function'); }
+  function sfx(name, opts) { try { if (S.audio && typeof S.audio.sfx === 'function') S.audio.sfx(name, opts); } catch (e) { /* hiljaa */ } }
+  function safeSave() { try { if (S.save && S.state) S.save.write(); } catch (e) { /* ei tallennusta */ } }
+  function money(n) {
+    n = Math.round(n || 0);
+    return typeof S.fmtMoney === 'function' ? S.fmtMoney(n) : n + ' mk';
+  }
+  function tw(str, scale) { return typeof S.textWidth === 'function' ? S.textWidth(str, scale || 1) : String(str).length * 6 * (scale || 1); }
+  function lineH() { return S.LINE_H || 10; }
+  function lower(s) { return String(s || '').toLowerCase(); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function clockStr(c) {
+    c = Math.floor(clamp(c || 0, 0, 1439));
+    return pad2(Math.floor(c / 60)) + ':' + pad2(c % 60);
+  }
+  function weightedPick(arr, w) {
+    let sum = 0;
+    for (const x of w) sum += x;
+    let r = Math.random() * sum;
+    for (let i = 0; i < arr.length; i++) { r -= w[i]; if (r <= 0) return arr[i]; }
+    return arr[arr.length - 1];
+  }
+
+  function wrapText(str, maxW) {
+    if (typeof S.wrap === 'function') {
+      const r = safe(() => S.wrap(str, maxW, 1), null);
+      if (Array.isArray(r)) return r;
+    }
+    const words = String(str).split(' ');
+    const out = [];
+    let cur = '';
+    for (const w of words) {
+      const t = cur ? cur + ' ' + w : w;
+      if (tw(t) > maxW && cur) { out.push(cur); cur = w; } else cur = t;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  // LINES-apurit (puolustavasti)
+  function L(path, fb) {
+    let o = D().LINES;
+    for (const k of path.split('.')) o = (o && typeof o === 'object') ? o[k] : undefined;
+    if (Array.isArray(o)) {
+      const arr = o.filter((s) => typeof s === 'string' && s);
+      if (arr.length) return S.pick(arr);
+    }
+    if (typeof o === 'string' && o) return o;
+    return Array.isArray(fb) ? S.pick(fb) : (fb || '');
+  }
+  function fmt(str, vars) {
+    str = String(str == null ? '' : str);
+    let out = null;
+    const f = D().fmt;
+    if (typeof f === 'function') out = safe(() => f(str, vars || {}), null);
+    if (typeof out !== 'string') out = str;
+    return out.replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null) ? String(vars[k]) : '');
+  }
+
+  // DATA-apurit
+  function itemObj(id) {
+    const it = (D().ITEMS || {})[id];
+    return it || { id, name: String(id || 'Esine'), part: lower(id), gen: lower(id), basePrice: 5, minRep: 0, wishes: [], time: 40 };
+  }
+  function matObj(id) { return id ? ((D().MATERIALS || {})[id] || null) : null; }
+  function itemPart(it) { return it.part || lower(it.name); }
+  function itemGen(it) { return it.gen || lower(it.name); }
+  function unlockedMats() {
+    const rep = (S.state && S.state.rep) || 0;
+    return Object.values(D().MATERIALS || {}).filter((m) => m && (m.minRep || 0) <= rep);
+  }
+  const FALLBACK_TYPE = {
+    id: 'villager', name: 'Kyläläinen', minRep: 0, items: ['nails', 'horseshoe'], budget: 1, patience: 1,
+    toughness: 0.3, wishChance: 0.2, matChance: 0.05, repairChance: 0.2, names: ['Matti', 'Liisa'], style: 'peasant',
+  };
+  function customerTypes() {
+    const c = D().CUSTOMERS;
+    return Array.isArray(c) && c.length ? c : [FALLBACK_TYPE];
+  }
+  function typeIndex(type) {
+    const i = customerTypes().indexOf(type);
+    return i < 0 ? 0 : i;
+  }
+  const FALLBACK_TIERS = [
+    { min: 0, name: 'Kylänseppä' }, { min: 20, name: 'Tunnettu seppä' },
+    { min: 45, name: 'Mestariseppä' }, { min: 75, name: 'Kuninkaan seppä' },
+  ];
+  function tierOf(rep) {
+    const f = D().repTier;
+    if (typeof f === 'function') {
+      const t = safe(() => f(rep), null);
+      if (t && t.name) return t;
+    }
+    const tiers = Array.isArray(D().REP_TIERS) && D().REP_TIERS.length ? D().REP_TIERS : FALLBACK_TIERS;
+    let best = tiers[0];
+    for (const t of tiers) if (rep >= (t.min || 0)) best = t;
+    return best;
+  }
+  function wishLabel(id) {
+    const w = (D().WISHES || {})[id];
+    return w && w.label ? w.label : (id || '');
+  }
+  function wishScoreOf(wishId, res, item) {
+    const f = D().wishScore;
+    if (typeof f === 'function') {
+      const v = safe(() => f(wishId, res, item), null);
+      if (typeof v === 'number' && isFinite(v)) return clamp(v, 0, 1);
+    }
+    const W = (D().WISHES || {})[wishId];
+    if (!W) return 0.5;
+    if (W.want === 'time') return clamp(1.5 - (res.timeSpent || 0) / ((item.time || 40) * 1.2), 0, 1);
+    const a = res.attrs || {};
+    const v = a[W.attr] != null ? a[W.attr] : 50;
+    return W.want === 'low' ? clamp((60 - v) / 50, 0, 1) : clamp((v - 40) / 50, 0, 1);
+  }
+
+  function ensureState() {
+    if (!S.state) S.state = S.newState();
+    const st = S.state;
+    if (typeof st.money !== 'number') st.money = 30;
+    if (typeof st.rep !== 'number') st.rep = 0;
+    if (typeof st.day !== 'number') st.day = 1;
+    if (typeof st.clock !== 'number') st.clock = DAY_START;
+    st.upgrades = st.upgrades || {};
+    for (const k of Object.keys(D().UPGRADES || {})) if (typeof st.upgrades[k] !== 'number') st.upgrades[k] = 0;
+    st.stats = Object.assign({ served: 0, earned: 0, best: 0, angry: 0 }, st.stats || {});
+    st.today = Object.assign({ earned: 0, served: 0, repStart: st.rep, log: [] }, st.today || {});
+    if (!Array.isArray(st.today.log)) st.today.log = [];
+    if (typeof st.today.spent !== 'number') st.today.spent = 0;
+    if (typeof st.today.visitors !== 'number') st.today.visitors = 0;
+  }
+
+  // ------------------------------------------------------------------
+  // Piirtoapurit
+  // ------------------------------------------------------------------
+  function drawBG(ctx, t) {
+    if (hasSpr('drawShopBG')) S.spr.drawShopBG(ctx, t);
+    else {
+      S.rect(0, 0, S.W, S.H, '#2a2220');
+      S.rect(0, 250, S.W, 110, '#4a2e18');
+    }
+  }
+  function drawCounter(ctx, t) {
+    if (hasSpr('drawCounter')) { S.spr.drawCounter(ctx, t); return; }
+    S.rect(0, 255, S.W, 105, '#4a2e18');
+    S.rect(0, 255, S.W, 3, '#8a5a32');
+    S.rect(0, 258, S.W, 6, '#6b4426');
+    S.rect(0, 264, S.W, 1, '#2a180c');
+    for (let x = 30; x < S.W; x += 70) S.rect(x, 265, 1, 95, '#3a2312');
+    for (let i = 0; i < 12; i++) S.rect((i * 97 + 11) % 620, 280 + (i * 23) % 70, 20 + (i * 7) % 26, 1, '#3e2614');
+  }
+  function drawCustomer(ctx, c, x, y, t) {
+    if (hasSpr('drawCustomer') && c.look) { S.spr.drawCustomer(ctx, Math.round(x), Math.round(y), c.look, c.mood || 'neutral', t); return; }
+    S.rect(x - 14, y - 80, 28, 80, '#6a4a30');
+    S.rect(x - 10, y - 104, 20, 22, '#d8a878');
+    S.rect(x - 6, y - 96, 2, 2, '#2b1a0e');
+    S.rect(x + 4, y - 96, 2, 2, '#2b1a0e');
+  }
+  function drawItem(ctx, itemId, matId, x, y, opts) {
+    if (hasSpr('drawItem')) { S.spr.drawItem(ctx, itemId, matId || 'iron', Math.round(x), Math.round(y), opts || {}); return; }
+    const sc = (opts && opts.scale) || 1;
+    S.rect(x - 12 * sc, y - 3 * sc, 24 * sc, 6 * sc, '#9a9ca6');
+  }
+  // esineen korkeus scale 1:llä (S.spr.ITEM_SIZE = [w, h]); drawItem keskittää (x, y):hyn
+  function itemH(itemId) {
+    const sz = S.spr && S.spr.ITEM_SIZE && S.spr.ITEM_SIZE[itemId];
+    return sz ? sz[1] : 26;
+  }
+  // asiakkaan paikka ja oviaukkorajaus kävellessä
+  function walkPos() {
+    const t = sh.walkT, FEET = feetY();
+    if (sh.phase === 'enter') {
+      if (t < ENTER_A) return { x: S.lerp(DOOR.x - 40, DOOR.cx, t / ENTER_A), y: DOOR.sill, clip: true };
+      const p = easeOut(clamp((t - ENTER_A) / ENTER_B, 0, 1));
+      return { x: S.lerp(DOOR.cx, CX, p), y: S.lerp(DOOR.sill, FEET, p), clip: false };
+    }
+    if (sh.phase === 'exit') {
+      if (t < EXIT_B) {
+        const p = easeIn(clamp(t / EXIT_B, 0, 1));
+        return { x: S.lerp(CX, DOOR.cx, p), y: S.lerp(FEET, DOOR.sill, p), clip: false };
+      }
+      const p = clamp((t - EXIT_B) / EXIT_A, 0, 1);
+      return { x: S.lerp(DOOR.cx, DOOR.x + DOOR.w + 40, p), y: DOOR.sill, clip: true };
+    }
+    return { x: CX, y: FEET, clip: false };
+  }
+  function icon(ctx, name, x, y) {
+    if (hasSpr('drawIcon')) { S.spr.drawIcon(ctx, name, Math.round(x), Math.round(y)); return; }
+    const c = { coin: '#e8c040', star: '#ffd36a', starEmpty: '#5a4a30', clock: '#c9cbd2', heart: '#d04a3a' }[name] || '#888';
+    S.rect(x + 1, y + 1, 7, 7, c);
+  }
+  function iconBig(ctx, name, x, y) {
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.scale(2, 2);
+    icon(ctx, name, 0, 0);
+    ctx.restore();
+  }
+  function qualityColor(q) {
+    return q >= 85 ? COL.green : q >= 60 ? COL.yellow : q >= 40 ? '#e8a040' : '#e05a40';
+  }
+  function dim(alpha) { S.rect(0, 0, S.W, S.H, 'rgba(8,4,2,' + alpha + ')'); }
+  function row(label, value, x, y, w, vcol) {
+    S.text(label, x, y, { color: COL.muted });
+    S.text(value, x + w, y, { color: vcol || COL.light, align: 'right' });
+  }
+  function drawDot(x, y, filled) {
+    S.rect(x + 1, y, 5, 7, filled ? '#2a1a0c' : '#1a100a');
+    S.rect(x, y + 1, 7, 5, filled ? '#2a1a0c' : '#1a100a');
+    if (filled) {
+      S.rect(x + 2, y + 1, 3, 5, '#ffcf5a');
+      S.rect(x + 1, y + 2, 5, 3, '#ffcf5a');
+      S.rect(x + 2, y + 2, 1, 1, '#fff2b0');
+    } else {
+      S.rect(x + 2, y + 2, 3, 3, '#3e2c1c');
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Leijuvat tekstit jonossa (ettei pinoudu päällekkäin)
+  // ------------------------------------------------------------------
+  const floatQ = [];
+  let floatT = 0;
+  function queueFloat(s, x, y, c) { floatQ.push({ s, x, y, c }); }
+
+  // ------------------------------------------------------------------
+  // Kaupan tila (säilyy forgeen ja takaisin)
+  // ------------------------------------------------------------------
+  const sh = {
+    phase: 'gap', t: 0, gapT: 1.5, walkT: 0, cx: DOOR_X,
+    order: null, speech: null, orderReady: false, skipFrame: false,
+    hag: null, paid: null, farewellT: 0, itemT: 0, landed: false,
+    banner: 0, bannerLine: '', menu: false, moneyAtAccept: 0, lastName: '', seq: 0, sparkT: 0,
+  };
+  S.shop = { current: null };
+
+  function resetShop() {
+    sh.phase = 'gap'; sh.order = null; sh.speech = null; sh.hag = null; sh.paid = null;
+    sh.menu = false; sh.cx = DOOR_X; sh.gapT = 1.5;
+    S.shop.current = null;
+  }
+
+  function say(paras, append) {
+    if (!Array.isArray(paras)) paras = [paras];
+    paras = paras.filter((p) => p != null && String(p).trim() !== '').map(String);
+    if (append && sh.speech) sh.speech.paras.push(...paras);
+    else sh.speech = { paras: paras.slice(), n: 0, lines: [], total: 0 };
+    const sp = sh.speech;
+    let lines = [];
+    for (const p of sp.paras) lines = lines.concat(wrapText(p, BUBBLE_W - 16));
+    if (lines.length > MAX_LINES) {
+      const cut = lines.slice(0, lines.length - MAX_LINES);
+      let removed = 0;
+      for (const l of cut) removed += l.length;
+      sp.n = Math.max(0, sp.n - removed);
+      lines = lines.slice(lines.length - MAX_LINES);
+    }
+    sp.lines = lines;
+    sp.total = lines.reduce((a, l) => a + l.length, 0);
+  }
+  function speechDone() { return !sh.speech || sh.speech.n >= sh.speech.total; }
+
+  function orderVars(o, extra) {
+    const it = itemObj(o.item);
+    const m = matObj(o.material);
+    return Object.assign({ item: itemPart(it), material: m ? (m.elat || lower(m.name)) : '', name: o.customer.name, price: '' }, extra || {});
+  }
+
+  // ------------------------------------------------------------------
+  // Asiakkaan generointi
+  // ------------------------------------------------------------------
+  function genOrder() {
+    const rep = S.state.rep || 0;
+    const all = customerTypes();
+    let types = all.filter((t) => (t.minRep || 0) <= rep);
+    if (!types.length) types = [all[0]];
+    const type = weightedPick(types, types.map((t, i) => 1 + i * 1.2));
+
+    const ITEMS = D().ITEMS || {};
+    let items = (type.items || []).filter((id) => ITEMS[id] && (ITEMS[id].minRep || 0) <= rep);
+    if (!items.length) items = Object.keys(ITEMS).filter((id) => (ITEMS[id].minRep || 0) <= rep);
+    if (!items.length) items = Object.keys(ITEMS);
+    if (!items.length) items = ['nails'];
+    const itemId = S.pick(items);
+    const item = itemObj(itemId);
+
+    const mats = unlockedMats();
+    const repair = Math.random() < (type.repairChance || 0);
+    let material = null;
+    if (repair) material = mats.length ? S.pick(mats).id : 'iron';
+    else if (mats.length && Math.random() < (type.matChance || 0)) {
+      const fav = Array.isArray(type.mats) ? mats.filter((m) => type.mats.indexOf(m.id) >= 0) : [];
+      material = S.pick(fav.length ? fav : mats).id;
+    }
+
+    let wish = null;
+    const W = D().WISHES || {};
+    const ws = (item.wishes || []).filter((w) => W[w]);
+    if (ws.length && Math.random() < (type.wishChance || 0)) {
+      const fw = Array.isArray(type.favWishes) ? ws.filter((w) => type.favWishes.indexOf(w) >= 0) : [];
+      wish = S.pick(fw.length && Math.random() < 0.7 ? fw : ws);
+    }
+
+    const names = Array.isArray(type.names) && type.names.length ? type.names : [type.name || 'Asiakas'];
+    let name = S.pick(names);
+    if (name === sh.lastName && names.length > 1) name = S.pick(names.filter((n) => n !== sh.lastName));
+    sh.lastName = name;
+
+    const look = hasSpr('makeLook') ? safe(() => S.spr.makeLook(type.style || 'peasant'), null) : null;
+    const customer = { typeId: type.id, type, name, look, patience: 1, mood: 'neutral', warned: false };
+    const o = { id: ++sh.seq, customer, item: itemId, material, wish, repair, budget: type.budget || 1 };
+    // Rahalukko: jos uuden työn materiaaleihin ei ole varaa, tilauksesta tulee korjaus (ei kuluja)
+    if (!o.repair && (S.state.money || 0) < minJobCost(o)) {
+      o.repair = true;
+      if (!o.material) o.material = mats.length ? S.pick(mats).id : 'iron';
+    }
+    return o;
+  }
+
+  // Halvin mahdollinen materiaalikulu uudelle työlle (vaadittu tai halvin avattu materiaali × units.min)
+  function minJobCost(o) {
+    const it = itemObj(o.item);
+    const umin = Math.max(1, (it.units && it.units.min) || 1);
+    let c = 0;
+    if (o.material) {
+      const m = matObj(o.material);
+      c = m ? (m.cost || 0) : 0;
+    } else {
+      const costs = unlockedMats().map((m) => m.cost || 0);
+      c = costs.length ? Math.min(...costs) : 0;
+    }
+    return c * umin;
+  }
+
+  function orderSpeech(o) {
+    const it = itemObj(o.item);
+    const vars = orderVars(o);
+    const parts = [];
+    const LN = D().LINES || {};
+    const gb = LN.greetBy && Array.isArray(LN.greetBy[o.customer.typeId]) ? LN.greetBy[o.customer.typeId].filter((s) => typeof s === 'string' && s) : [];
+    let greet;
+    if (Array.isArray(LN.greetName) && LN.greetName.length && Math.random() < 0.3) greet = L('greetName', ['Päivää, olen {name}.']);
+    else if (gb.length && Math.random() < 0.7) greet = S.pick(gb);
+    else greet = L('greet', ['Päivää, seppä!', 'Hyvää päivää!']);
+    parts.push(fmt(greet, vars));
+    if (o.repair) {
+      parts.push(fmt(L('repair', ['Tämä {item} korjaus kävisi tarpeeseen.']), Object.assign({}, vars, { item: itemGen(it) })));
+    } else {
+      const ob = D().LINES && D().LINES.orderBy;
+      const byType = ob && Array.isArray(ob[o.customer.typeId]) ? ob[o.customer.typeId].filter((s) => typeof s === 'string' && s) : [];
+      const s = byType.length ? S.pick(byType) : L('order', ['Tarvitsisin {item}.']);
+      parts.push(fmt(s, vars));
+      if (o.material) parts.push(fmt(L('orderMat', ['Sen pitää olla {material}.']), vars));
+    }
+    if (o.wish) {
+      const fbw = {
+        light: 'Kevyt sen pitäisi olla.', sharp: 'Ja terävä, kiitos.', durable: 'Sen pitää kestää.',
+        beautiful: 'Kaunis sen pitäisi olla.', fast: 'Ja kiire minulla on.',
+      };
+      parts.push(fmt(L('wish.' + o.wish, [fbw[o.wish] || 'Toivoisin jotain erityistä.']), vars));
+    }
+    return [parts.join(' ')];
+  }
+
+  // ------------------------------------------------------------------
+  // Hinnoittelu
+  // ------------------------------------------------------------------
+  function estimate(o, q, mv, wk) {
+    const it = itemObj(o.item);
+    let v = (it.basePrice || 5) * mv * (0.35 + q / 100 * 0.9) * wk * (o.customer.type.budget || 1);
+    if (o.repair) v *= 0.4;
+    return Math.max(1, Math.round(v));
+  }
+  function estimateRange(o) {
+    const req = matObj(o.material);
+    const vals = unlockedMats().map((m) => m.value || 1);
+    const ironV = matObj('iron') ? (matObj('iron').value || 1) : 1;
+    const lowMv = req ? (req.value || 1) : (vals.length ? Math.min(...vals) : ironV);
+    const highMv = req ? (req.value || 1) : (vals.length ? Math.max(...vals) : ironV);
+    const lo = estimate(o, 50, lowMv, o.wish ? 0.95 : 1);
+    const hi = estimate(o, 95, highMv, o.wish ? 1.2 : 1);
+    return [lo, Math.max(lo, hi)];
+  }
+  function fairValue(o, res, q, wsc, wrongMat, patience) {
+    const it = itemObj(o.item);
+    const m = matObj(res.material) || matObj(o.material) || { value: 1 };
+    const qk = 0.35 + q / 100 * 0.9;
+    const wk = o.wish ? 0.8 + 0.45 * (wsc == null ? 0.5 : wsc) : 1;
+    const mk = wrongMat ? 0.6 : 1;
+    const pk = 0.85 + 0.25 * clamp(patience, 0, 1);
+    let v = (it.basePrice || 5) * (m.value || 1) * qk * wk * mk * pk * (o.customer.type.budget || 1);
+    if (o.repair) v *= 0.4;
+    return Math.max(1, v);
+  }
+
+  // ------------------------------------------------------------------
+  // Maine
+  // ------------------------------------------------------------------
+  function addRep(d, why) {
+    if (!d || !S.state) return;
+    const st = S.state;
+    const before = st.rep;
+    const tb = tierOf(before);
+    st.rep = clamp(before + d, 0, 100);
+    queueFloat((d > 0 ? '+' : '') + d + ' maine' + (why ? ' (' + why + ')' : ''), CX + 20, 150, d > 0 ? COL.green : COL.red);
+    const ta = tierOf(st.rep);
+    if (ta && tb && (ta.min || 0) > (tb.min || 0)) {
+      queueFloat('Uusi arvonimi: ' + ta.name + '!', 320, 110, COL.gold);
+      sfx('upgrade');
+      if (S.fx) S.fx.burst(320, 110, 30, { color: COL.gold, life: 1, gravity: 60 });
+    }
+  }
+
+  function logEntry(o, quality, paid, note) {
+    const it = itemObj(o.item);
+    S.state.today.log.push({
+      name: o.customer.name, item: it.name + (o.repair ? ' korj.' : ''),
+      quality: quality == null ? null : Math.round(quality), paid: Math.round(paid || 0), note: note || '',
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Kaupan kulku
+  // ------------------------------------------------------------------
+  function spawnCustomer() {
+    const o = genOrder();
+    sh.order = o;
+    S.shop.current = o;
+    sh.phase = 'enter';
+    sh.walkT = 0;
+    sh.cx = DOOR_X;
+    sh.speech = null;
+    sh.hag = null;
+    sh.paid = null;
+    sh.orderReady = false;
+    S.state.today.visitors++;
+    sfx('bell');
+  }
+
+  function acceptOrder() {
+    const o = sh.order;
+    if (!o || sh.phase !== 'order') return;
+    sfx('whoosh');
+    sh.phase = 'forging';
+    sh.moneyAtAccept = S.state.money;
+    let called = false;
+    S.setScene('forge', {
+      order: o,
+      onDone: (res) => {
+        if (called) return;
+        called = true;
+        S.setScene('shop', { fromForge: true, result: res || null });
+      },
+    });
+  }
+
+  function declineOrder() {
+    const o = sh.order;
+    if (!o || sh.phase !== 'order') return;
+    o.customer.mood = 'neutral';
+    say(fmt(L('decline', ['No, harmi. Kysyn sitten muualta.']), orderVars(o)));
+    addRep(-1, 'kieltäytyminen');
+    logEntry(o, null, 0, 'Kieltäydyit');
+    toFarewell(null);
+  }
+
+  function customerStorms() {
+    const o = sh.order;
+    const c = o.customer;
+    c.mood = 'angry';
+    say(fmt(L('leaveAngry', ['Tämä on naurettavaa! Minä lähden!']), orderVars(o)));
+    addRep(-2, 'odotus');
+    S.state.stats.angry++;
+    logEntry(o, null, 0, 'Lähti');
+    sfx('angry');
+    S.shake(2);
+    toFarewell(null);
+  }
+
+  function toFarewell(paid) {
+    sh.phase = 'farewell';
+    sh.paid = paid;
+    sh.farewellT = 0;
+  }
+
+  function handleForgeReturn(res) {
+    const o = sh.order;
+    if (!o) { resetShop(); return; }
+    const st = S.state;
+    st.today.spent += Math.max(0, Math.round((sh.moneyAtAccept || 0) - st.money));
+    sh.cx = CX;
+    if (!res) {
+      const c = o.customer;
+      c.mood = 'angry';
+      say('Vai ettei siitä tullut mitään? No, haen sitten toiselta sepältä.');
+      addRep(-1, 'työ jäi kesken');
+      logEntry(o, null, 0, 'Luovuttu');
+      sfx('angry');
+      sh.hag = null;
+      toFarewell(null);
+      return;
+    }
+    deliver(res);
+  }
+
+  function deliver(res) {
+    const o = sh.order;
+    const c = o.customer;
+    const it = itemObj(o.item);
+    const q = clamp(Number(res.quality) || 0, 0, 100);
+    const wsc = o.wish ? wishScoreOf(o.wish, res, it) : null;
+    const wrongMat = !!(o.material && !o.repair && res.material && res.material !== o.material);
+    const late = c.patience <= 0;
+    const fair = fairValue(o, res, q, wsc, wrongMat, c.patience);
+    const tough = clamp(c.type.toughness != null ? c.type.toughness : 0.4, 0, 1);
+    let sat = 0.1 + q / 100 * 0.75 + (o.wish ? (wsc - 0.5) * 0.4 : 0.05) + (wrongMat ? -0.25 : 0) + (late ? -0.3 : 0);
+    sat = clamp(sat, 0, 1);
+    const offer = Math.max(1, Math.round(fair * S.rand(0.85, 0.95)));
+    const ceiling = Math.max(offer, fair * (0.98 + 0.4 * sat - 0.3 * tough) * S.rand(0.97, 1.03));
+    sh.hag = {
+      res, q, wsc, wrongMat, late, fair, sat, tough, offer, initialOffer: offer, ceiling,
+      round: 0, anger: 0, greedy: false, done: false, final: false,
+      mat: res.material || o.material || 'iron',
+    };
+
+    // Reaktio
+    const vars = Object.assign(orderVars(o), { item: lower(it.name) });
+    const lvl = q >= 85 ? 'great' : q >= 70 ? 'good' : q >= 50 ? 'ok' : q >= 30 ? 'bad' : 'awful';
+    const fbReact = {
+      great: 'Upeaa työtä! Tämä on mestarin käsialaa.', good: 'Hyvää työtä, kiitos.',
+      ok: 'No, kelpaa kai.', bad: 'Hmm. Ei tämä kovin hyvä ole.', awful: 'Mitä tämä on? Tämähän on surkea!',
+    };
+    const parts = [fmt(L('react.' + lvl, [fbReact[lvl]]), vars)];
+    const flaws = Array.isArray(res.flaws) ? res.flaws.filter((f) => typeof f === 'string' && f) : [];
+    if (flaws.length) {
+      const f = S.pick(flaws);
+      parts.push(S.pick([
+        'Ja mikäs tämä on? ' + f + '...',
+        'Huomaan tässä vian: ' + lower(f) + '.',
+        'Hmm. ' + f + '. Ei hyvä.',
+      ]));
+    }
+    if (o.wish) {
+      const W = (D().WISHES || {})[o.wish] || {};
+      const adj = lower(wishLabel(o.wish));
+      if (W.want === 'time') {
+        if (wsc >= 0.6) parts.push('Ja nopeasti tehty, kiitos!');
+        else if (wsc <= 0.3) parts.push('Kylläpä siinä kesti.');
+      } else if (wsc >= 0.6) parts.push('Ja tosiaan ' + adj + ', kuten pyysin!');
+      else if (wsc <= 0.3) parts.push('Pyysin, että se olisi ' + adj + '. Ei ihan sitä.');
+    }
+    if (wrongMat) {
+      const m = matObj(o.material);
+      parts.push(fmt(L('wrongMaterial', ['Pyysin sen {material}!']), Object.assign({}, vars, { material: m ? (m.elat || lower(m.name)) : '' })));
+    }
+    if (late) parts.push('Ja kylläpä sain odottaa!');
+    say([parts.join(' ')]);
+
+    // Mieliala
+    if (late || wrongMat || q < 40) { c.mood = 'angry'; sfx('angry'); }
+    else if (q >= 70) { c.mood = 'happy'; sfx('happy'); }
+    else c.mood = 'neutral';
+
+    // Maine laadusta
+    const idx = typeIndex(c.type);
+    let d = 0;
+    if (q >= 85) d = 2 + (idx >= 2 ? 1 : 0);
+    else if (q >= 60) d = idx >= 3 ? 2 : 1;
+    else if (q < 40) d = -(1 + (idx >= 2 ? 1 : 0) + (idx >= 4 ? 1 : 0));
+    if (d) addRep(d, 'laatu');
+    if (o.wish && wsc >= 0.6) addRep(1, 'toive');
+
+    sh.phase = 'deliver';
+    sh.itemT = 0;
+    sh.landed = false;
+    sh.paid = null;
+  }
+
+  function startHaggle() {
+    const h = sh.hag;
+    if (!h) return;
+    sh.phase = 'haggle';
+    say(fmt(L('haggle.offer', ['Maksan tästä {price}.']), orderVars(sh.order, { price: money(h.offer) })));
+  }
+
+  function doAsk(p) {
+    const h = sh.hag;
+    const o = sh.order;
+    const c = o.customer;
+    if (!h || h.done || h.final) return;
+    h.round++;
+    const asked = Math.max(h.offer + 1, Math.round(h.offer * (1 + p)));
+    if (h.round > 1) h.ceiling *= 0.97;
+    const over = asked / Math.max(1, h.ceiling);
+    const counterLim = 1.15 + 0.1 * h.sat - 0.1 * h.tough - (p > 0.3 ? 0.03 : 0);
+
+    if (over <= 1) { settle(asked, 'raise'); return; }
+
+    if (over <= counterLim) {
+      let nv = Math.round(h.offer + (h.ceiling - h.offer) * S.rand(0.45, 0.75));
+      if (nv <= h.offer && h.offer + 1 <= h.ceiling) nv = h.offer + 1;
+      if (nv > h.offer) {
+        h.offer = nv;
+        if (c.mood === 'angry') c.mood = 'neutral';
+        say(fmt(L('haggle.counterOk', ['Entä {price}? Parempaa en tarjoa.']), orderVars(o, { price: money(nv) })));
+        sfx('click');
+      } else {
+        say(fmt(L('haggle.refuse', ['En maksa enempää.']), orderVars(o, { price: money(h.offer) })));
+        h.final = true;
+      }
+      if (h.round >= MAX_ROUNDS) h.final = true;
+      return;
+    }
+
+    // Suuttuu
+    h.anger++;
+    h.greedy = true;
+    if (h.anger >= 2) {
+      const pay = h.q >= 45 ? Math.min(h.initialOffer, h.offer) : 0;
+      settle(pay, 'leave');
+      return;
+    }
+    h.offer = Math.max(1, Math.round(h.offer * 0.9));
+    h.ceiling *= 0.92;
+    h.sat = Math.max(0, h.sat - 0.15);
+    c.patience *= 0.3;
+    c.mood = 'angry';
+    const pstr = money(h.offer);
+    let line = fmt(L('haggle.counterAngry', ['Älä viitsi! Tuo on röyhkeää.']), orderVars(o, { price: pstr }));
+    if (line.indexOf(pstr) < 0) line += ' Tarjoukseni on nyt ' + pstr + '.';
+    say(line);
+    sfx('angry');
+    S.shake(3);
+    if (h.round >= MAX_ROUNDS) h.final = true;
+  }
+
+  function settle(price, kind) {
+    const st = S.state;
+    const o = sh.order;
+    const c = o.customer;
+    const h = sh.hag;
+    if (!h || h.done) return;
+    h.done = true;
+    price = Math.max(0, Math.round(price));
+
+    st.money += price;
+    st.today.earned += price;
+    st.stats.earned += price;
+    st.today.served++;
+    st.stats.served++;
+    st.stats.best = Math.max(st.stats.best || 0, Math.round(h.q));
+    logEntry(o, h.q, price, kind === 'leave' ? 'Lähti' : '');
+
+    const vars = orderVars(o, { price: money(price) });
+    if (kind === 'leave') {
+      c.mood = 'angry';
+      const line = price > 0
+        ? S.pick(['Riittää! Tässä ' + money(price) + ', ja siihen loppuu kauppamme.', 'Ahne seppä! Otan tämän, tässä ' + money(price) + '. En tule toiste.'])
+        : fmt(L('haggle.leave', ['Riittää! Minä lähden.']), vars);
+      say(line);
+      addRep(-3, 'vihainen lähtö');
+      st.stats.angry++;
+      sfx('angry');
+      S.shake(4);
+    } else {
+      if (kind === 'raise' && price > h.fair * 1.2) h.greedy = true;
+      if (h.greedy) addRep(-1, 'ahneus');
+      if (kind === 'discount') addRep(1, 'reiluus');
+      c.mood = (kind === 'discount' || h.sat >= 0.45) ? 'happy' : 'neutral';
+      let line;
+      if (kind === 'raise') line = fmt(L('haggle.accept', ['Hyvä on, sovittu.']), vars);
+      else if (kind === 'discount') line = S.pick(['Alennus? Kiitos, olette reilu mies!', 'Kas, sepällä on sydän. Kiitos!']);
+      else line = S.pick(['Hyvä. Kiitos, seppä!', 'Sovittu. Hyvää päivänjatkoa!', 'Kiitos, tulen toistekin.']);
+      say(line);
+      if (c.mood === 'happy') sfx('happy');
+    }
+    if (price > 0) {
+      sfx('coin');
+      if (S.fx) {
+        S.fx.burst(ITEM_X, ITEM_Y - 10, 18, { color: '#ffd84a', life: 0.8, gravity: 200 });
+        S.fx.burst(ITEM_X, ITEM_Y - 10, 8, { color: '#fff2b0', life: 0.5, gravity: 120 });
+      }
+      S.floatText('+' + money(price), ITEM_X, ITEM_Y - 30, COL.gold);
+    }
+    toFarewell(price);
+    safeSave();
+  }
+
+  function startExit() {
+    sh.phase = 'exit';
+    sh.walkT = 0;
+  }
+
+  // ------------------------------------------------------------------
+  // Ticker: kello ja kärsivällisyys
+  // ------------------------------------------------------------------
+  // Takomisen aikainen kulumisnopeus (patience / s). Aika hyväksymisestä nollaan:
+  //   item.time * 1.6 * (0.6 + 0.4 * type.patience) * (0.5 + 0.5 * p0)
+  // p0 = kärsivällisyys hyväksyessä: puolet tilausvaiheen viemästä osuudesta lyhentää
+  // takomisaikaa. Keskitasoinen pelaaja (~item.time) ehtii, hidas (~1.3-1.5x) myöhästyy.
+  function forgeDrainRate(o) {
+    const c = o.customer;
+    const it = itemObj(o.item);
+    let base = Math.max(20, it.time || 60) * 1.6;
+    if (o.repair) base *= 0.7;            // korjauksessa ei materiaali- eikä hiontavaihetta
+    const tp = clamp((c.type && c.type.patience) || 1, 0.3, 1.5);
+    const p0 = clamp(c.patience, 0, 1);
+    if (p0 <= 0) return 1;
+    const windowS = base * (0.6 + 0.4 * tp) * (0.5 + 0.5 * p0);
+    return p0 / Math.max(5, windowS);
+  }
+
+  function tick(dt) {
+    if (floatQ.length) {
+      floatT -= dt;
+      if (floatT <= 0) {
+        const f = floatQ.shift();
+        if (typeof S.floatText === 'function') S.floatText(f.s, f.x, f.y, f.c);
+        floatT = 0.45;
+      }
+    } else floatT = 0;
+
+    const st = S.state;
+    if (!st) return;
+    const sc = S.scene;
+    if (sc !== 'shop' && sc !== 'forge') return;
+    if (sc === 'shop' && sh.menu) return;
+
+    let mult = 1;
+    if (sc === 'shop' && sh.phase === 'gap' && st.clock >= CLOSE_NEW) mult = 8;
+    // Takoessa 1 pelimin / 2 s: päivään mahtuu n. 5-8 asiakasta (naulat ~66, miekka ~120 pelimin/asiakas).
+    const rate = sc === 'forge' ? FORGE_CLOCK_RATE : 1 / 0.7;
+    st.clock = Math.min(1439, st.clock + dt * rate * mult);
+
+    const o = sh.order;
+    if (!o) return;
+    const c = o.customer;
+    const inv = 1 / clamp(c.type.patience || 1, 0.3, 3);
+    let drain = 0;
+    if (sc === 'forge' && sh.phase === 'forging') {
+      if (c.forgeRate == null) c.forgeRate = forgeDrainRate(o);
+      drain = dt * c.forgeRate;
+    } else if (sc === 'shop' && sh.phase === 'order') drain = dt / 90 * inv;
+    if (drain > 0) {
+      c.patience = Math.max(0, c.patience - drain);
+      if (c.patience < 0.3 && !c.warned) {
+        c.warned = true;
+        c.mood = 'impatient';
+        if (sc === 'shop') say(fmt(L('impatient', ['No, joko se tulee?']), orderVars(o)), true);
+        else queueFloat(c.name + ' hermostuu...', 560, 30, COL.yellow);
+      }
+    }
+  }
+  if (!Array.isArray(S.tickers)) S.tickers = [];
+  S.tickers.push(tick);
+
+  // ------------------------------------------------------------------
+  // HUD
+  // ------------------------------------------------------------------
+  let hudMoney = null;
+  let hudFlash = 0;
+  S.hud = function (ctx) {
+    const st = S.state;
+    if (!st) return;
+    const dt = (S.time && S.time.dt) || 0.016;
+    const t = (S.time && S.time.t) || 0;
+
+    S.rect(0, 0, S.W, 20, '#3b2414');
+    S.rect(0, 0, S.W, 1, '#6a4428');
+    for (let i = 0; i < 16; i++) S.rect((i * 83 + 17) % 620, 4 + (i * 7) % 12, 18 + (i * 13) % 30, 1, '#331f11');
+    S.rect(0, 18, S.W, 1, '#22140a');
+    S.rect(0, 19, S.W, 1, '#0e0805');
+
+    S.text('Päivä ' + st.day, 6, 7, { color: COL.light });
+
+    icon(ctx, 'clock', 64, 5);
+    const late = st.clock >= CLOSE_NEW;
+    S.text(clockStr(st.clock), 76, 7, { color: late ? '#ffb070' : COL.light });
+
+    // rullaava rahalaskuri
+    const target = st.money;
+    if (hudMoney === null || Math.abs(target - hudMoney) > 100000) hudMoney = target;
+    const diff = target - hudMoney;
+    if (Math.abs(diff) > 0.01) {
+      const step = Math.max(Math.abs(diff) * dt * 5, dt * 14);
+      hudMoney += Math.sign(diff) * Math.min(step, Math.abs(diff));
+      hudFlash = diff > 0 ? 1 : -1;
+    } else if (hudFlash) hudFlash = 0;
+    icon(ctx, 'coin', 118, 5);
+    S.text(money(Math.round(hudMoney)), 130, 7, { color: hudFlash > 0 ? COL.green : hudFlash < 0 ? COL.red : COL.gold });
+
+    // tähdet
+    const rep = st.rep || 0;
+    for (let i = 0; i < 5; i++) {
+      const x = 200 + i * 10;
+      const v = clamp(rep / 20 - i, 0, 1);
+      icon(ctx, 'starEmpty', x, 5);
+      if (v > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, 5, Math.max(1, Math.round(9 * v)), 9);
+        ctx.clip();
+        icon(ctx, 'star', x, 5);
+        ctx.restore();
+      }
+    }
+    const tier = tierOf(rep);
+    S.text(tier ? tier.name : '', 254, 7, { color: COL.muted });
+
+    // asiakas
+    const o = sh.order;
+    if (o && ['order', 'forging', 'deliver', 'haggle'].indexOf(sh.phase) >= 0) {
+      const c = o.customer;
+      S.text(c.name, 542, 7, { color: COL.light, align: 'right' });
+      icon(ctx, 'heart', 546, 5);
+      const p = clamp(c.patience, 0, 1);
+      let col = p > 0.6 ? '#5fb04a' : p > 0.3 ? '#e0c040' : '#d04a3a';
+      if (p <= 0.3 && Math.floor(t * 4) % 2 === 0) col = '#ff7050';
+      S.bar(558, 7, 76, 6, p, col);
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // SCENE: title
+  // ------------------------------------------------------------------
+  const ti = { t: 0, confirm: false, info: null, ember: 0 };
+
+  function startNewGame() {
+    safe(() => S.save.clear());
+    S.state = S.newState();
+    ensureState();
+    S.state.today.repStart = S.state.rep;
+    hudMoney = null;
+    resetShop();
+    safeSave();
+    S.setScene('shop', { start: true });
+  }
+  function continueGame() {
+    const s = safe(() => S.save.load(), null);
+    S.state = s || S.newState();
+    ensureState();
+    hudMoney = null;
+    resetShop();
+    S.setScene('shop', { start: true });
+  }
+
+  S.scenes.title = {
+    enter() {
+      ti.t = 0;
+      ti.confirm = false;
+      ti.info = null;
+      const has = safe(() => S.save.has(), false);
+      if (has) {
+        const s = safe(() => S.save.load(), null);
+        if (s) ti.info = 'Päivä ' + (s.day || 1) + ', ' + money(s.money || 0) + ', ' + (tierOf(s.rep || 0) || {}).name;
+      }
+    },
+    exit() { ti.confirm = false; },
+    update(dt) {
+      ti.t += dt;
+      ti.ember -= dt;
+      if (ti.ember <= 0 && S.fx) {
+        ti.ember = S.rand(0.05, 0.14);
+        S.fx.spawn({
+          x: S.rand(0, S.W), y: S.H + 2, vx: S.rand(-12, 12), vy: S.rand(-70, -30),
+          life: S.rand(1.8, 3.2), color: S.pick(['#ffb040', '#ff7a20', '#ffd27a', '#ff5a10']), size: 1,
+        });
+      }
+    },
+    draw(ctx) {
+      const t = ti.t;
+      drawBG(ctx, t);
+      dim(0.58);
+      // ahjon hehku alhaalla
+      for (let i = 0; i < 6; i++) S.rect(0, S.H - 6 - i * 6, S.W, 6, 'rgba(255,110,30,' + (0.05 - i * 0.008).toFixed(3) + ')');
+
+      const glow = Math.sin(t * 2) > 0 ? '#ffd36a' : '#ffc456';
+      S.text('SEPÄN PAJA', S.W / 2 + 3, 54 + 3, { scale: 3, align: 'center', color: '#1a0b04', shadow: false });
+      S.text('SEPÄN PAJA', S.W / 2, 54, { scale: 3, align: 'center', color: glow });
+      S.text('Tao, tingi ja nosta mainettasi keskiaikaisessa kylässä', S.W / 2, 86, { align: 'center', color: COL.muted });
+      drawItem(ctx, 'sword', 'steel', S.W / 2, 118, { scale: 2, quality: 100 });
+
+      const has = !!ti.info;
+      const interactive = !ti.confirm;
+      const bx = S.W / 2 - 75;
+      if (interactive) {
+        if (S.button('title_new', bx, 150, 150, 24, 'Uusi peli', { hotkey: has ? undefined : 'Enter' })) {
+          if (has) ti.confirm = true;
+          else startNewGame();
+        }
+        if (has && S.button('title_cont', bx, 182, 150, 24, 'Jatka', { hotkey: 'Enter' })) continueGame();
+      } else {
+        S.panel(bx, 150, 150, 24, 'dark');
+        if (has) S.panel(bx, 182, 150, 24, 'dark');
+      }
+      if (has) S.text(ti.info, S.W / 2, 212, { align: 'center', color: COL.dim });
+
+      const help = [
+        'Ota tilauksia vastaan, tao esineet ahjolla ja alasimella',
+        'ja tingi hinnasta vasta, kun asiakas näkee työn jäljen.',
+        'Hiiri: kaikki toiminnot   Välilyönti: palkeet/vasara   M: äänet',
+      ];
+      for (let i = 0; i < help.length; i++) S.text(help[i], S.W / 2, 290 + i * 12, { align: 'center', color: i === 2 ? COL.dim : COL.muted });
+
+      if (ti.confirm) {
+        dim(0.5);
+        const w = 320, h = 100, x = (S.W - w) / 2, y = 130;
+        S.panel(x, y, w, h, 'stone');
+        S.text('Aloitetaanko uusi peli?', S.W / 2, y + 14, { align: 'center', color: COL.gold, scale: 1 });
+        S.text('Nykyinen tallennus korvataan.', S.W / 2, y + 32, { align: 'center', color: COL.light });
+        if (S.button('title_yes', x + 20, y + 62, 130, 24, 'Kyllä, uusi peli')) startNewGame();
+        if (S.button('title_no', x + w - 150, y + 62, 130, 24, 'Peruuta', { hotkey: 'Escape' })) ti.confirm = false;
+      }
+    },
+  };
+
+  // ------------------------------------------------------------------
+  // SCENE: shop
+  // ------------------------------------------------------------------
+  S.scenes.shop = {
+    enter(p) {
+      p = p || {};
+      ensureState();
+      sh.menu = false;
+      sh.skipFrame = false;
+      if (p.fromForge) {
+        handleForgeReturn(p.result);
+      } else if (p.start || !sh.phase || sh.phase === 'forging') {
+        resetShop();
+        sh.gapT = 1.8;
+        if (S.state.clock < CLOSE_NEW) {
+          sh.banner = 3.2;
+          sh.bannerLine = L('dayStart', ['Ahjo on sytytetty. Uusi päivä alkaa.']);
+        }
+      }
+    },
+    exit() { sh.menu = false; },
+    update(dt) {
+      sh.t += dt;
+      if (S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
+      if (sh.menu) return;
+      if (sh.banner > 0) sh.banner -= dt;
+
+      const sp = sh.speech;
+      if (sp && sp.n < sp.total) {
+        sp.n = Math.min(sp.total, sp.n + dt * CPS);
+        if (S.input.pressed || S.keyPressed('Enter') || S.keyPressed('Space')) { sp.n = sp.total; sh.skipFrame = true; }
+      }
+
+      const st = S.state;
+      switch (sh.phase) {
+        case 'gap': {
+          if (st.clock >= DAY_END) { S.setScene('dayEnd', {}); return; }
+          if (st.clock >= CLOSE_NEW) break;
+          sh.gapT -= dt;
+          if (sh.gapT <= 0) spawnCustomer();
+          break;
+        }
+        case 'enter': {
+          sh.walkT += dt;
+          sh.cx = walkPos().x;
+          if (sh.walkT >= ENTER_A + ENTER_B) {
+            sh.cx = CX;
+            sh.phase = 'order';
+            sh.orderReady = false;
+            say(orderSpeech(sh.order));
+          }
+          break;
+        }
+        case 'order': {
+          if (speechDone() && !sh.skipFrame) sh.orderReady = true;
+          if (sh.order && sh.order.customer.patience <= 0) customerStorms();
+          break;
+        }
+        case 'deliver':
+        case 'haggle': {
+          sh.itemT += dt;
+          if (!sh.landed && sh.itemT >= 0.3) { sh.landed = true; sfx('clang', { vol: 0.5 }); S.shake(1); }
+          const h = sh.hag;
+          if (h && h.q >= 85 && S.fx) {
+            sh.sparkT -= dt;
+            if (sh.sparkT <= 0) {
+              sh.sparkT = S.rand(0.15, 0.4);
+              const iy = sh.order ? COUNTER_REST - itemH(sh.order.item) : ITEM_Y;
+              S.fx.spawn({ x: ITEM_X + S.rand(-30, 30), y: iy + S.rand(-10, 6), vy: -8, life: 0.5, color: '#fff6d0', size: 1 });
+            }
+          }
+          break;
+        }
+        case 'farewell': {
+          if (speechDone()) {
+            sh.farewellT += dt;
+            if (sh.farewellT > 1.8 || (sh.farewellT > 0.25 && S.input.pressed && !sh.skipFrame)) startExit();
+          }
+          break;
+        }
+        case 'exit': {
+          sh.walkT += dt;
+          sh.cx = walkPos().x;
+          if (sh.walkT >= EXIT_B + EXIT_A) {
+            sh.order = null;
+            sh.speech = null;
+            sh.hag = null;
+            sh.paid = null;
+            S.shop.current = null;
+            sh.phase = 'gap';
+            sh.gapT = S.rand(2, 4);
+          }
+          break;
+        }
+        default: break;
+      }
+    },
+    draw(ctx) {
+      const t = (S.time && S.time.t) || sh.t;
+      const interactive = !sh.menu;
+      drawBG(ctx, t);
+
+      const o = sh.order;
+      const c = o && o.customer;
+      // piirtojärjestys: tausta -> asiakas -> tiski -> esine -> UI
+      if (c && sh.phase !== 'gap' && sh.phase !== 'forging') {
+        const walking = sh.phase === 'enter' || sh.phase === 'exit';
+        const bob = walking ? -Math.abs(Math.sin(sh.walkT * 9)) * 3 : 0;
+        const wp = walking ? walkPos() : { x: CX, y: feetY(), clip: false };
+        if (wp.clip) {
+          // kadulla oviaukon takana: näkyy vain oviaukon läpi
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(DOOR.x, DOOR.y, DOOR.w, DOOR.h);
+          ctx.clip();
+          drawCustomer(ctx, c, wp.x, wp.y + bob, t);
+          ctx.restore();
+        } else {
+          drawCustomer(ctx, c, wp.x, wp.y + bob, t);
+        }
+      }
+      drawCounter(ctx, t);
+
+      // esine tiskillä: alareuna pöytälevyllä, putoaa paikalleen
+      const h = sh.hag;
+      if (h && o && (sh.phase === 'deliver' || sh.phase === 'haggle' || sh.phase === 'farewell')) {
+        const p = clamp(sh.itemT / 0.3, 0, 1);
+        const dy = sh.phase === 'farewell' ? 0 : -(1 - easeIn(p)) * 34;
+        const wob = sh.phase === 'deliver' && p >= 1 ? Math.round(Math.sin(sh.t * 3) * 1) : 0;
+        const iy = COUNTER_REST - itemH(o.item);   // scale 2: puolikorkeus = itemH
+        drawItem(ctx, o.item, h.mat, ITEM_X, iy + dy + wob, { scale: 2, quality: h.q, damaged: false });
+      }
+
+      if (c && ['order', 'deliver', 'haggle', 'farewell'].indexOf(sh.phase) >= 0) drawBubble(ctx);
+
+      if (sh.phase === 'order' && o) drawOrderCard(ctx, o, interactive);
+      else if ((sh.phase === 'deliver' || sh.phase === 'haggle') && o && h) drawDealPanel(ctx, o, h, interactive);
+      else if (sh.phase === 'farewell' && h && sh.paid != null) drawPaidPanel(ctx, sh.paid);
+
+      if (sh.phase === 'gap' && S.state.clock >= CLOSE_NEW) {
+        S.panel(S.W / 2 - 150, 120, 300, 34, 'dark');
+        S.text('Ilta hämärtää. Asiakkaita ei enää tule.', S.W / 2, 133, { align: 'center', color: COL.muted });
+      }
+
+      if (sh.banner > 0) drawBanner(ctx);
+
+      S.hud(ctx);
+
+      if (sh.menu) drawMenu(ctx);
+      sh.skipFrame = false;
+    },
+  };
+
+  function drawBubble(ctx) {
+    const sp = sh.speech;
+    if (!sp || !sp.lines.length) return;
+    const LH = lineH();
+    const h = sp.lines.length * LH + 12;
+    const x = BUBBLE_X, w = BUBBLE_W;
+    const y = Math.max(24, BUBBLE_BOTTOM - h);
+    S.panel(x, y, w, BUBBLE_BOTTOM - y, 'paper');
+    // häntä (värit = 'paper'-paneelin sisus ja ääriviiva, peittää paneelin alareunan kohdalta)
+    const tipX = Math.round(clamp(sh.cx, x + 20, x + w - 30)) + 4;
+    for (let r = 0; r < 11; r++) {
+      const ww = Math.max(1, 12 - r);
+      const yy = BUBBLE_BOTTOM - 3 + r;
+      S.rect(tipX - 1, yy, ww + 2, 1, PAPER_EDGE);
+      S.rect(tipX, yy, ww, 1, PAPER_FILL);
+    }
+    S.rect(tipX - 1, BUBBLE_BOTTOM + 8, 3, 1, PAPER_EDGE);
+
+    let left = Math.floor(sp.n);
+    for (let i = 0; i < sp.lines.length; i++) {
+      const l = sp.lines[i];
+      const s = left >= l.length ? l : l.slice(0, Math.max(0, left));
+      left -= l.length;
+      if (s) S.text(s, x + 8, y + 7 + i * LH, { color: COL.ink, shadow: false });
+    }
+    if (speechDone() && Math.floor(sh.t * 2.5) % 2 === 0) {
+      const ax = x + w - 12, ay = BUBBLE_BOTTOM - 9;
+      S.rect(ax, ay, 5, 1, COL.inkSoft);
+      S.rect(ax + 1, ay + 1, 3, 1, COL.inkSoft);
+      S.rect(ax + 2, ay + 2, 1, 1, COL.inkSoft);
+    }
+  }
+
+  function drawOrderCard(ctx, o, interactive) {
+    const x = CARD_X, y = CARD_Y, w = CARD_W;
+    const it = itemObj(o.item);
+    const m = matObj(o.material);
+    S.panel(x, y, w, CARD_H, 'wood');
+    S.text(o.repair ? 'KORJAUS' : 'TILAUS', x + w / 2, y + 8, { align: 'center', color: COL.gold });
+    // kuvalaatikko 76 px: korkein esine (kirves 36 px) mahtuu scale 2:lla eikä peitä otsikkoa
+    S.rect(x + 10, y + 20, w - 20, 76, '#1e130b');
+    S.rect(x + 10, y + 20, w - 20, 1, '#120a05');
+    const isc = itemH(o.item) * 2 <= 72 ? 2 : 1;
+    drawItem(ctx, o.item, o.material || 'iron', x + w / 2, y + 58, { scale: isc, quality: o.repair ? 45 : 90, damaged: !!o.repair });
+    S.text(it.name, x + w / 2, y + 102, { align: 'center', color: COL.light, scale: 2 });
+
+    const rx = x + 10, rw = w - 20;
+    let ry = y + 124;
+    const step = 13;
+    row('Asiakas:', o.customer.type.name || '', rx, ry, rw); ry += step;
+    row('Metalli:', m ? m.name : 'Sepän valinta', rx, ry, rw, m ? COL.gold : COL.light); ry += step;
+    row('Toive:', o.wish ? wishLabel(o.wish) : 'Ei erityistä', rx, ry, rw, o.wish ? COL.gold : COL.muted); ry += step;
+    row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw); ry += step;
+    const r = estimateRange(o);
+    row('Hinta-arvio:', r[0] + '-' + money(r[1]), rx, ry, rw, COL.gold);
+
+    const by = y + CARD_H - 32;
+    if (interactive) {
+      const en = sh.orderReady && !sh.skipFrame;
+      if (S.button('shop_take', x + 8, by, 98, 24, 'Otan työn', { enabled: en, hotkey: 'Enter' }) && en) acceptOrder();
+      if (S.button('shop_decline', x + 110, by, 94, 24, 'Kieltäydy', { enabled: en }) && en) declineOrder();
+    }
+  }
+
+  function drawResultSummary(o, h, x, y, w) {
+    const rx = x + 10, rw = w - 20;
+    S.text('Laatu', rx, y, { color: COL.muted });
+    S.text(Math.round(h.q) + '/100', rx + rw, y, { color: qualityColor(h.q), align: 'right' });
+    S.bar(rx, y + 10, rw, 5, h.q / 100, qualityColor(h.q));
+    let ry = y + 20;
+    if (o.wish) {
+      const ok = h.wsc >= 0.6, bad = h.wsc <= 0.3;
+      row('Toive: ' + wishLabel(o.wish), ok ? 'täyttyi' : bad ? 'ei täyttynyt' : 'osittain', rx, ry, rw, ok ? COL.green : bad ? COL.red : COL.yellow);
+    } else row('Toive:', 'ei toivetta', rx, ry, rw, COL.dim);
+    ry += 12;
+    if (o.repair) row('Työ:', 'korjaus', rx, ry, rw);
+    else if (o.material) row('Metalli:', h.wrongMat ? 'väärä!' : 'oikea', rx, ry, rw, h.wrongMat ? COL.red : COL.green);
+    else { const m = matObj(h.mat); row('Metalli:', m ? m.name : '-', rx, ry, rw); }
+    return ry + 12;
+  }
+
+  function drawDealPanel(ctx, o, h, interactive) {
+    const x = CARD_X, y = CARD_Y, w = CARD_W;
+    S.panel(x, y, w, CARD_H, 'wood');
+    const head = sh.phase === 'deliver' ? 'LUOVUTUS' : 'TINKIMINEN';
+    S.text(head, x + w / 2, y + 8, { align: 'center', color: COL.gold });
+    let ry = drawResultSummary(o, h, x, y + 22, w);
+    const rx = x + 10, rw = w - 20;
+
+    if (sh.phase === 'deliver') {
+      const flaws = Array.isArray(h.res.flaws) ? h.res.flaws.filter((f) => typeof f === 'string') : [];
+      ry += 4;
+      if (flaws.length) {
+        S.text('Puutteet:', rx, ry, { color: COL.muted }); ry += 12;
+        for (let i = 0; i < Math.min(4, flaws.length); i++) { S.text('- ' + flaws[i], rx + 4, ry, { color: COL.red }); ry += 11; }
+        if (flaws.length > 4) S.text('...ja ' + (flaws.length - 4) + ' muuta', rx + 4, ry, { color: COL.dim });
+      } else S.text('Ei näkyviä puutteita.', rx, ry, { color: COL.green });
+      if (interactive) {
+        const en = speechDone() && !sh.skipFrame;
+        if (S.button('shop_tohaggle', x + 8, y + CARD_H - 32, w - 16, 24, 'Kysy hintaa', { enabled: en, hotkey: 'Enter' }) && en) startHaggle();
+      }
+      return;
+    }
+
+    // tinkiminen
+    S.text('Tyytyväisyys', rx, ry, { color: COL.muted });
+    const moodTxt = h.sat >= 0.65 ? 'tyytyväinen' : h.sat >= 0.4 ? 'neutraali' : 'tyytymätön';
+    S.text(moodTxt, rx + rw, ry, { align: 'right', color: h.sat >= 0.65 ? COL.green : h.sat >= 0.4 ? COL.yellow : COL.red });
+    S.bar(rx, ry + 10, rw, 4, h.sat, h.sat >= 0.65 ? '#5fb04a' : h.sat >= 0.4 ? '#e0c040' : '#d04a3a');
+    ry += 20;
+
+    const ox = x + w / 2;
+    const roundTxt = h.final ? 'Viimeinen tarjous' : 'Tarjous (kierros ' + Math.min(MAX_ROUNDS, h.round + 1) + '/' + MAX_ROUNDS + ')';
+    S.text(roundTxt, ox, ry, { align: 'center', color: h.final ? COL.red : COL.muted });
+    ry += 11;
+    const pstr = money(h.offer);
+    const tw3 = tw(pstr, 3);
+    const total = 18 + 6 + tw3;
+    const sx = Math.round(ox - total / 2);
+    iconBig(ctx, 'coin', sx, ry + 2);
+    S.text(pstr, sx + 24, ry, { scale: 3, color: COL.gold });
+    ry += 26;
+
+    if (!interactive) return;
+    const en = speechDone() && !sh.skipFrame && !h.done;
+    const canAsk = en && !h.final && h.round < MAX_ROUNDS;
+    const bw = w - 16, bx = x + 8, bh = 18, gap = 20;
+    let by = y + CARD_H - 4 - gap * 4;
+    if (by < ry) by = ry;
+    if (S.button('hag_ok', bx, by, bw, bh, '1  Hyväksy', { enabled: en, hotkey: 'Digit1', small: true }) && en) settle(h.offer, 'accept');
+    by += gap;
+    if (S.button('hag_s', bx, by, bw, bh, '2  Pyydä vähän enemmän (+15 %)', { enabled: canAsk, hotkey: 'Digit2', small: true }) && canAsk) doAsk(0.15);
+    by += gap;
+    if (S.button('hag_l', bx, by, bw, bh, '3  Pyydä paljon enemmän (+35 %)', { enabled: canAsk, hotkey: 'Digit3', small: true }) && canAsk) doAsk(0.35);
+    by += gap;
+    if (S.button('hag_d', bx, by, bw, bh, '4  Anna alennus (-20 %)', { enabled: en, hotkey: 'Digit4', small: true }) && en) {
+      settle(Math.max(1, Math.round(h.offer * 0.8)), 'discount');
+    }
+  }
+
+  function drawPaidPanel(ctx, paid) {
+    const x = CARD_X, y = CARD_Y + 60, w = CARD_W, hgt = 80;
+    S.panel(x, y, w, hgt, 'wood');
+    S.text(paid > 0 ? 'Kauppa tehty' : 'Ei maksua', x + w / 2, y + 10, { align: 'center', color: paid > 0 ? COL.gold : COL.red });
+    const pstr = money(paid);
+    const total = 18 + 6 + tw(pstr, 3);
+    const sx = Math.round(x + w / 2 - total / 2);
+    iconBig(ctx, 'coin', sx, y + 34);
+    S.text(pstr, sx + 24, y + 32, { scale: 3, color: paid > 0 ? COL.gold : COL.dim });
+  }
+
+  function drawBanner(ctx) {
+    const a = clamp(Math.min(sh.banner / 0.5, (3.2 - sh.banner) / 0.3), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    const w = 340, x = (S.W - w) / 2, y = 70;
+    const lines = wrapText(sh.bannerLine || '', w - 24).slice(0, 2);
+    const h = 40 + lines.length * lineH();
+    S.panel(x, y, w, h, 'dark');
+    S.text('Päivä ' + S.state.day, S.W / 2, y + 10, { align: 'center', scale: 2, color: COL.gold });
+    for (let i = 0; i < lines.length; i++) S.text(lines[i], S.W / 2, y + 34 + i * lineH(), { align: 'center', color: COL.muted });
+    ctx.restore();
+  }
+
+  function drawMenu(ctx) {
+    dim(0.6);
+    const w = 240, h = 132, x = (S.W - w) / 2, y = 100;
+    S.panel(x, y, w, h, 'stone');
+    S.text('Tauko', S.W / 2, y + 12, { align: 'center', scale: 2, color: COL.gold });
+    if (S.button('menu_cont', x + 30, y + 40, w - 60, 24, 'Jatka')) { sh.menu = false; }
+    if (S.button('menu_quit', x + 30, y + 72, w - 60, 24, 'Tallenna ja lopeta')) {
+      sh.menu = false;
+      resetShop();
+      safeSave();
+      S.setScene('title');
+      return;
+    }
+    const risky = ['deliver', 'haggle'].indexOf(sh.phase) >= 0;
+    S.text(risky ? 'Kesken oleva kauppa menetetään.' : 'Esc: jatka', S.W / 2, y + 106, { align: 'center', color: risky ? COL.red : COL.dim });
+  }
+
+  // ------------------------------------------------------------------
+  // SCENE: dayEnd
+  // ------------------------------------------------------------------
+  const de = { t: 0, snap: null, tierUp: null, celebrated: false, fxT: 0 };
+
+  function celebrate() {
+    sfx('happy');
+    S.shake(3);
+    if (S.fx) for (let i = 0; i < 4; i++) S.fx.burst(S.rand(160, 480), S.rand(60, 160), 24, { color: S.pick(['#ffd36a', '#fff2b0', '#ff9a40']), life: 1.1, gravity: 90 });
+  }
+
+  S.scenes.dayEnd = {
+    enter(p) {
+      p = p || {};
+      ensureState();
+      const st = S.state;
+      if (!p.back || !de.snap) {
+        const td = st.today;
+        de.snap = {
+          day: st.day, visitors: td.visitors || 0, served: td.served || 0,
+          earned: td.earned || 0, spent: td.spent || 0, repStart: td.repStart || 0, rep: st.rep,
+          log: td.log.slice(), line: L('dayEnd', ['Ahjo hiipuu ja paja hiljenee illaksi.']),
+        };
+        const t0 = tierOf(de.snap.repStart), t1 = tierOf(de.snap.rep);
+        de.tierUp = (t0 && t1 && (t1.min || 0) > (t0.min || 0)) ? t1 : null;
+        de.celebrated = false;
+        de.t = 0;
+        sfx('dayEnd');
+        resetShop();
+        safeSave();
+      } else {
+        de.t = 10;
+        de.celebrated = true;
+      }
+    },
+    exit() {},
+    update(dt) {
+      de.t += dt;
+      if (de.tierUp && !de.celebrated && de.t > 1.6) { de.celebrated = true; celebrate(); }
+      if (de.tierUp && de.t > 1.6 && de.t < 4 && S.fx) {
+        de.fxT -= dt;
+        if (de.fxT <= 0) {
+          de.fxT = 0.25;
+          S.fx.burst(S.rand(200, 440), S.rand(130, 160), 8, { color: '#ffd36a', life: 0.8, gravity: 80 });
+        }
+      }
+    },
+    draw(ctx) {
+      const t = (S.time && S.time.t) || de.t;
+      drawBG(ctx, t);
+      S.rect(0, 0, S.W, S.H, 'rgba(90,36,6,0.45)');
+      S.rect(0, 0, S.W, S.H, 'rgba(12,5,0,0.35)');
+      const s = de.snap;
+      if (!s) { S.hud(ctx); return; }
+      const k = (d) => clamp((de.t - d) / 0.8, 0, 1);
+
+      const px = 110, py = 26, pw = 420, ph = 310;
+      S.panel(px, py, pw, ph, 'wood');
+      S.text('Päivä ' + s.day + ' päättyi', S.W / 2, py + 10, { align: 'center', scale: 2, color: COL.gold });
+      const ll = wrapText(s.line || '', pw - 40).slice(0, 1);
+      if (ll.length) S.text(ll[0], S.W / 2, py + 32, { align: 'center', color: COL.muted });
+
+      const rx = px + 30, rw = pw - 60;
+      let ry = py + 50;
+      const net = s.earned - s.spent;
+      const repD = s.rep - s.repStart;
+      row('Asiakkaita', s.visitors + ' (palveltu ' + s.served + ')', rx, ry, rw); ry += 13;
+      row('Tulot', '+' + money(Math.round(s.earned * k(0.2))), rx, ry, rw, COL.green); ry += 13;
+      row('Materiaalikulut', '-' + money(Math.round(s.spent * k(0.5))), rx, ry, rw, COL.red); ry += 13;
+      row('Tulos', (net >= 0 ? '+' : '-') + money(Math.abs(Math.round(net * k(0.8)))), rx, ry, rw, net >= 0 ? COL.gold : COL.red); ry += 13;
+      const repShown = Math.round(s.repStart + repD * k(1.0));
+      row('Maine', s.repStart + ' -> ' + repShown + '  (' + (repD >= 0 ? '+' : '') + repD + ')', rx, ry, rw, repD > 0 ? COL.green : repD < 0 ? COL.red : COL.light);
+      ry += 16;
+
+      if (de.tierUp && de.t > 1.6) {
+        const c = Math.floor(de.t * 4) % 2 === 0 ? COL.gold : '#fff2b0';
+        S.text('Uusi arvonimi: ' + de.tierUp.name + '!', S.W / 2, ry, { align: 'center', color: c });
+      } else {
+        const tr = tierOf(s.rep);
+        S.text('Arvonimi: ' + (tr ? tr.name : ''), S.W / 2, ry, { align: 'center', color: COL.muted });
+      }
+      ry += 18;
+
+      S.text('Päivän työt', rx, ry, { color: COL.gold });
+      S.rect(rx, ry + 10, rw, 1, '#2a180c');
+      ry += 15;
+      const log = s.log.slice(-6);
+      if (!log.length) S.text('Ei töitä tänään.', rx, ry, { color: COL.dim });
+      for (let i = 0; i < log.length; i++) {
+        const e = log[i] || {};
+        const yy = ry + i * 12;
+        S.text(String(e.name || ''), rx, yy, { color: COL.light });
+        S.text(String(e.item || ''), rx + 110, yy, { color: COL.muted });
+        if (e.quality != null) S.text('Laatu ' + e.quality, rx + 232, yy, { color: qualityColor(e.quality) });
+        else S.text(e.note || '-', rx + 232, yy, { color: COL.red });
+        S.text(e.paid > 0 ? money(e.paid) : '-', rx + rw, yy, { align: 'right', color: e.paid > 0 ? COL.gold : COL.dim });
+      }
+      if (s.log.length > 6) S.text('...ja ' + (s.log.length - 6) + ' aiempaa', rx, ry + 6 * 12, { color: COL.dim });
+
+      const by = py + ph - 34;
+      if (S.button('de_tools', px + 30, by, 160, 24, 'Työkalut')) {
+        S.setScene('upgrades', { from: 'dayEnd' });
+        return;
+      }
+      if (S.button('de_next', px + pw - 190, by, 160, 24, 'Seuraava päivä', { hotkey: 'Enter' })) {
+        nextDay();
+        return;
+      }
+      S.hud(ctx);
+    },
+  };
+
+  function nextDay() {
+    const st = S.state;
+    st.day = (st.day || 1) + 1;
+    st.clock = DAY_START;
+    st.today = { earned: 0, served: 0, repStart: st.rep, log: [], spent: 0, visitors: 0 };
+    de.snap = null;
+    resetShop();
+    safeSave();
+    S.setScene('shop', { start: true });
+  }
+
+  // ------------------------------------------------------------------
+  // SCENE: upgrades
+  // ------------------------------------------------------------------
+  const up = { from: 'dayEnd', t: 0 };
+  const TOOL_OF = { hammer: 'hammer', bellows: 'bellows', anvil: 'anvil', quench: 'bucket', grind: 'grindstone' };
+
+  function buyUpgrade(key, bx, by) {
+    const st = S.state;
+    const U = (D().UPGRADES || {})[key];
+    if (!U || !Array.isArray(U.levels)) return;
+    const lvl = st.upgrades[key] || 0;
+    const next = U.levels[lvl + 1];
+    if (!next) return;
+    if (st.money < next.cost) { sfx('error'); return; }
+    st.money -= next.cost;
+    st.upgrades[key] = lvl + 1;
+    sfx('upgrade');
+    S.shake(2);
+    if (S.fx) {
+      S.fx.burst(bx, by, 26, { color: '#ffb040', life: 0.7, gravity: 160 });
+      S.fx.burst(bx, by, 10, { color: '#fff2b0', life: 0.4, gravity: 100 });
+    }
+    S.floatText('-' + money(next.cost), bx, by - 14, COL.red);
+    safeSave();
+  }
+
+  S.scenes.upgrades = {
+    enter(p) {
+      p = p || {};
+      ensureState();
+      up.from = p.from || 'dayEnd';
+      up.t = 0;
+    },
+    exit() {},
+    update(dt) { up.t += dt; },
+    draw(ctx) {
+      const t = (S.time && S.time.t) || up.t;
+      if (hasSpr('drawWorkshopBG')) S.spr.drawWorkshopBG(ctx, t, 'bench');
+      else drawBG(ctx, t);
+      dim(0.5);
+      const st = S.state;
+      const px = 30, py = 26, pw = 580, ph = 310;
+      S.panel(px, py, pw, ph, 'wood');
+      S.text('Työkalut', S.W / 2, py + 9, { align: 'center', scale: 2, color: COL.gold });
+
+      const U = D().UPGRADES || {};
+      const keys = Object.keys(U);
+      const rowH = 48;
+      for (let i = 0; i < keys.length && i < 5; i++) {
+        const key = keys[i];
+        const u = U[key] || {};
+        const levels = Array.isArray(u.levels) ? u.levels : [{ cost: 0, val: 1 }];
+        const lvl = clamp(st.upgrades[key] || 0, 0, levels.length - 1);
+        const maxL = levels.length - 1;
+        const next = levels[lvl + 1];
+        const ry = py + 34 + i * rowH;
+        const rx = px + 10;
+        S.rect(rx, ry, pw - 20, rowH - 4, 'rgba(20,10,4,0.45)');
+        S.rect(rx, ry + rowH - 5, pw - 20, 1, 'rgba(0,0,0,0.5)');
+
+        // kuvake
+        S.rect(rx + 6, ry + 2, 44, 40, '#1e130b');
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx + 6, ry + 2, 44, 40);
+        ctx.clip();
+        if (hasSpr('drawTool')) safe(() => S.spr.drawTool(ctx, TOOL_OF[key] || key, rx + 28, ry + 22, { scale: 1 }));
+        else iconBig(ctx, 'hammer', rx + 19, ry + 13);
+        ctx.restore();
+
+        const uname = u.name || key;
+        S.text(uname, rx + 60, ry + 5, { color: COL.gold });
+        if (levels[lvl] && levels[lvl].name) S.text('(' + levels[lvl].name + ')', rx + 66 + tw(uname), ry + 5, { color: COL.muted });
+        S.text(u.desc || '', rx + 60, ry + 18, { color: COL.muted });
+        for (let d = 0; d < maxL; d++) drawDot(rx + 60 + d * 10, ry + 31, d < lvl);
+
+        const cx2 = rx + 330;
+        S.text('Taso ' + lvl + '/' + maxL, cx2, ry + 5, { color: COL.light });
+        if (next) {
+          S.text('Hinta: ' + money(next.cost), cx2, ry + 18, { color: st.money >= next.cost ? COL.gold : COL.red });
+          const a = Math.round((levels[lvl].val || 1) * 100), b = Math.round((next.val || 1) * 100);
+          S.text('Teho ' + a + ' % -> ' + b + ' %', cx2, ry + 31, { color: COL.muted });
+        } else {
+          S.text('Täysin päivitetty', cx2, ry + 18, { color: COL.green });
+          S.text('Teho ' + Math.round((levels[lvl].val || 1) * 100) + ' %', cx2, ry + 31, { color: COL.muted });
+        }
+        const bx = px + pw - 110, by = ry + 11;
+        const can = !!next && st.money >= next.cost;
+        if (can && st.money - next.cost < LOW_MONEY) {
+          S.text('Jää vain ' + money(st.money - next.cost), bx + 45, by + 24, { align: 'center', color: COL.yellow });
+        }
+        if (S.button('up_' + key, bx, by, 90, 22, next ? 'Osta' : 'Täysi', { enabled: can }) && can) buyUpgrade(key, bx + 45, by);
+      }
+
+      if (S.button('up_back', S.W / 2 - 70, py + ph - 30, 140, 22, 'Takaisin', { hotkey: 'Escape' })) {
+        S.setScene(up.from === 'dayEnd' ? 'dayEnd' : up.from, { back: true });
+        return;
+      }
+      S.hud(ctx);
+    },
+  };
+})();
