@@ -11,6 +11,10 @@
   //   heatRate   - kuumenemisnopeuden kerroin ahjossa (1 = rauta)
   //   hardenable - kuinka paljon karkaisu vaikuttaa lopputulokseen 0..1
   //   desc       - lyhyt kuvaus materiaalinvalintaan
+  //   weld       - takohitsauslämpö 0..1 (n. burn - 0.08, vähintään heat.hi + 0.02;
+  //                ahjon viive saa metallin ylittämään merkin, joten marginaali palamisrajaan)
+  //   recipe     - null = tunnettu alusta; muuten { price, minRep, source, desc }
+  //   extraStages - null tai lisävaiheet, jotka lisätään heti 'heat'in jälkeen (esim. ['fold'])
   // ---------------------------------------------------------------------------
   const MATERIALS = {
     iron: {
@@ -24,6 +28,7 @@
       value: 1.0,
       heatRate: 1.0, hardenable: 0.5,
       desc: 'Luotettava ja anteeksiantava. Hyvä aloittelijalle.',
+      weld: 0.85, recipe: null, extraStages: null,
     },
     steel: {
       id: 'steel', name: 'Teräs', elat: 'teräksestä', cost: 7, minRep: 15,
@@ -36,6 +41,7 @@
       value: 1.5,
       heatRate: 0.85, hardenable: 1.0,
       desc: 'Kova ja terävä, mutta vaativa. Karkaisu ratkaisee kaiken.',
+      weld: 0.84, recipe: null, extraStages: null,
     },
     bronze: {
       id: 'bronze', name: 'Pronssi', elat: 'pronssista', cost: 6, minRep: 10,
@@ -48,6 +54,7 @@
       value: 1.35,
       heatRate: 1.25, hardenable: 0.15,
       desc: 'Kaunis ja helppo kuumentaa, mutta pehmeä. Ei pidä terää.',
+      weld: 0.74, recipe: null, extraStages: null,
     },
     silver: {
       id: 'silver', name: 'Hopea', elat: 'hopeasta', cost: 18, minRep: 45,
@@ -60,6 +67,39 @@
       value: 2.2,
       heatRate: 1.4, hardenable: 0.05,
       desc: 'Upea ja kallis. Pehmeä kuin voi ja palaa helposti.',
+      weld: 0.57, recipe: null, extraStages: null,
+    },
+
+    // --- Seokset (reseptillä opittavat) ---
+    damascus: {
+      id: 'damascus', name: 'Damaskoteräs', elat: 'damaskoteräksestä', cost: 16, minRep: 50,
+      colors: ['#1e2026', '#4b4f5a', '#8d93a0', '#d3d8e2'],
+      heat: { lo: 0.66, hi: 0.82 },   // teräksen tapaan kuuma ikkuna
+      burn: 0.92,
+      cool: 0.058,
+      quench: { temp: 0.70, time: 1.8 },
+      props: { weight: 0.95, hardness: 0.88, toughness: 0.85, beauty: 0.85 },
+      value: 2.4,
+      heatRate: 0.85, hardenable: 0.95,
+      desc: 'Kerroksista taivutettu teräs, jossa aaltokuvio. Kova, sitkeä ja kallis.',
+      weld: 0.84, extraStages: ['fold'],
+      recipe: { price: 480, minRep: 50, source: 'merchant',
+        desc: 'Itäisten seppien salaisuus: tanko taivutetaan ja hitsataan yhä uudelleen, kunnes pinnassa lainehtii kuvio.' },
+    },
+    whitebronze: {
+      id: 'whitebronze', name: 'Valkopronssi', elat: 'valkopronssista', cost: 9, minRep: 35,
+      colors: ['#3b3527', '#86795a', '#cfc39c', '#f6efd8'],
+      heat: { lo: 0.38, hi: 0.58 },   // matala ja melko leveä ikkuna
+      burn: 0.74,
+      cool: 0.04,
+      quench: { temp: 0.42, time: 2.8 },
+      props: { weight: 1.15, hardness: 0.3, toughness: 0.45, beauty: 0.85 },
+      value: 1.8,
+      heatRate: 1.3, hardenable: 0.1,
+      desc: 'Tinalla vaalennettu pronssi. Kiiltää kuin hopea, mutta maksaa puolet.',
+      weld: 0.66, extraStages: null,
+      recipe: { price: 280, minRep: 35, source: 'merchant',
+        desc: 'Pronssiin lisätään reilusti tinaa. Kaunis kuin hopea, mutta pehmeä ja helppo polttaa.' },
     },
   };
 
@@ -75,6 +115,11 @@
   //     väistimeen (kärki mukana kerran)
   // time: perustyöaika SEKUNTEINA todellista aikaa (käytetään wishScore 'fast' -kaavassa
   //   suoraan result.timeSpentin kanssa).
+  // group:    'arki' | 'ase' | 'varuste' | 'koriste'
+  // recipe:   null = tunnettu alusta; muuten { price, minRep, source: 'shop'|'merchant'|'blueprint', desc }
+  // stages:   null = vanha ketju (heat, hammer, shape, quench [+ grind]); muuten täsmällinen
+  //           ketju ilman materiaalivaihetta (ks. stagesFor)
+  // masterOf: null tai vanhan esineen id, jonka mestariversio tämä on
   // ---------------------------------------------------------------------------
   const SHAPE_NAILS = [
     '#####..#####..#####',
@@ -134,6 +179,223 @@
     '.........###............................',
   ];
 
+  // --- Laajennuksen esineet (reseptillä opittavat) ---
+  // Kypärän, rengaspanssarin ja turnauskypärän ketjussa ei ole muotoiluvaihetta, mutta
+  // shape tarvitaan silti piirtoon ja varakäyttöön.
+  const SHAPE_SHOVEL = [
+    '.......##.......',
+    '.......##.......',
+    '......####......',
+    '.##############.',
+    '################',
+    '################',
+    '################',
+    '################',
+    '################',
+    '.##############.',
+    '.##############.',
+    '..############..',
+    '...##########...',
+    '.....######.....',
+  ];
+  const SHAPE_SICKLE = [
+    '........#######.......',
+    '.....############.....',
+    '...#####.......#####..',
+    '..####............###.',
+    '.###...............##.',
+    '.###................#.',
+    '###...................',
+    '###...................',
+    '###...................',
+    '.###..................',
+    '.####.................',
+    '..#####...............',
+    '...##############.....',
+    '.....############.....',
+  ];
+  const SHAPE_KEY = [
+    '..####....................',
+    '.######...................',
+    '##....##..................',
+    '##....####################',
+    '##....####################',
+    '##....##...........##.##..',
+    '.######............##.##..',
+    '..####.............#####..',
+  ];
+  const SHAPE_DAGGER = [
+    '......##..................',
+    '......##.##############...',
+    '.##...##################..',
+    '##########################',
+    '.##...##################..',
+    '......##.##############...',
+    '......##..................',
+  ];
+  const SHAPE_SPEAR = [
+    '................#####.........',
+    '..............##########......',
+    '###.........##############....',
+    '############################..',
+    '##############################',
+    '############################..',
+    '###.........##############....',
+    '..............##########......',
+    '................#####.........',
+  ];
+  const SHAPE_MACE = [
+    '........###........',
+    '...##...###...##...',
+    '..####..###..####..',
+    '....###########....',
+    '.....#########.....',
+    '###################',
+    '###################',
+    '###################',
+    '.....#########.....',
+    '....###########....',
+    '..####.#####.####..',
+    '...##..#####..##...',
+    '.......#####.......',
+    '.......#####.......',
+  ];
+  const SHAPE_CANDLE = [
+    '.......##.......',
+    '.......##.......',
+    '..############..',
+    '...##########...',
+    '......####......',
+    '.......##.......',
+    '......####......',
+    '.......##.......',
+    '.......##.......',
+    '.......##.......',
+    '......####......',
+    '....########....',
+    '..###..##..###..',
+    '.##..........##.',
+  ];
+  const SHAPE_HINGE = [
+    '###.................###.......',
+    '###................##.##......',
+    '###...................####....',
+    '############################..',
+    '########.######.##############',
+    '############################..',
+    '###...................####....',
+    '###................##.##......',
+    '###.................###.......',
+  ];
+  const SHAPE_HELMET = [
+    '........########........',
+    '.....##############.....',
+    '...##################...',
+    '..####################..',
+    '.######################.',
+    '.######################.',
+    '########################',
+    '########################',
+    '########################',
+    '########################',
+    '########################',
+    '########################',
+    '.###..............######',
+    '.###................####',
+  ];
+  const SHAPE_MAIL = [
+    '....#####......#####....',
+    '..########....########..',
+    '.######################.',
+    '########################',
+    '########################',
+    '########################',
+    '#####.############.#####',
+    '#####.############.#####',
+    '.###..############..###.',
+    '......############......',
+    '......############......',
+    '......############......',
+    '.....##############.....',
+    '.....##.##.##.##.##.....',
+  ];
+  const SHAPE_SPURS = [
+    '###.......................',
+    '#####.....................',
+    '..#####...................',
+    '....#####..........#..#..#',
+    '......######........#.#.#.',
+    '........##########...###..',
+    '...........###############',
+    '........##########...###..',
+    '......######........#.#.#.',
+    '....#####..........#..#..#',
+    '..#####...................',
+    '#####.....................',
+    '###.......................',
+  ];
+  const SHAPE_RING = [
+    '.....####.....',
+    '....######....',
+    '....######....',
+    '...########...',
+    '..##########..',
+    '..###....###..',
+    '.###......###.',
+    '.###......###.',
+    '.###......###.',
+    '.###......###.',
+    '.###......###.',
+    '..####..####..',
+    '...########...',
+    '....######....',
+  ];
+  const SHAPE_WARAXE = [
+    '.....................####.',
+    '...................#######',
+    '..................########',
+    '....#####.......##########',
+    '....#####......###########',
+    '..########################',
+    '##########################',
+    '##########################',
+    '..########################',
+    '....#####....#############',
+    '....#####....#############',
+    '..............############',
+    '...............##########.',
+    '.................######...',
+  ];
+  const SHAPE_KNIGHTSWORD = [
+    '.........####...........................',
+    '..........##............................',
+    '..........##............................',
+    '.##.......##.###################........',
+    '#####################################...',
+    '########################################',
+    '#####################################...',
+    '.##.......##.###################........',
+    '..........##............................',
+    '..........##............................',
+    '.........####...........................',
+  ];
+  const SHAPE_TOURNEYHELM = [
+    '....##############....',
+    '..##################..',
+    '.####################.',
+    '######################',
+    '######################',
+    '......################',
+    '######################',
+    '######################',
+    '###.#.#.##############',
+    '######################',
+    '###.#.#.##############',
+    '######################',
+    '.#####################',
+    '..###################.',
+  ];
+
   // Terän laskenta pohjakuviosta (ajetaan kerran latauksessa, ei riippuvuuksia).
   function rightEdge(shape) {
     const out = [];
@@ -165,6 +427,7 @@
       units: { min: 1, max: 2, ideal: 1 }, hits: 6, grind: false, time: 60,
       shape: SHAPE_NAILS, edge: null,
       wishes: ['durable', 'fast'],
+      group: 'arki', recipe: null, stages: null, masterOf: null,
     },
     horseshoe: {
       id: 'horseshoe', name: 'Hevosenkenkä', part: 'hevosenkengän', gen: 'hevosenkengän',
@@ -172,6 +435,7 @@
       units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: false, time: 90,
       shape: SHAPE_HORSESHOE, edge: null,
       wishes: ['durable', 'light', 'fast'],
+      group: 'arki', recipe: null, stages: null, masterOf: null,
     },
     axe: {
       id: 'axe', name: 'Kirves', part: 'kirveen', gen: 'kirveen',
@@ -179,6 +443,7 @@
       units: { min: 2, max: 4, ideal: 3 }, hits: 14, grind: true, time: 130,
       shape: SHAPE_AXE, edge: rightEdge(SHAPE_AXE),
       wishes: ['sharp', 'durable', 'light', 'beautiful', 'fast'],
+      group: 'arki', recipe: null, stages: null, masterOf: null,
     },
     sword: {
       id: 'sword', name: 'Miekka', part: 'miekan', gen: 'miekan',
@@ -186,6 +451,171 @@
       units: { min: 3, max: 6, ideal: 4 }, hits: 20, grind: true, time: 180,
       shape: SHAPE_SWORD, edge: bladeEdges(SHAPE_SWORD, 12),
       wishes: ['sharp', 'light', 'beautiful', 'durable', 'fast'],
+      group: 'ase', recipe: null, stages: null, masterOf: null,
+    },
+
+    // --- Arkiset työkalut ---
+    shovel: {
+      id: 'shovel', name: 'Lapion terä', part: 'lapion terän', gen: 'lapion terän',
+      basePrice: 18, minRep: 0,
+      units: { min: 2, max: 3, ideal: 2 }, hits: 10, grind: false, time: 95,
+      shape: SHAPE_SHOVEL, edge: null,
+      wishes: ['durable', 'light', 'fast'],
+      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench'], masterOf: null,
+      recipe: { price: 50, minRep: 0, source: 'shop',
+        desc: 'Leveä terä ojiin ja kasvimaalle. Helppo työ, jota kysytään joka kylässä.' },
+    },
+    sickle: {
+      id: 'sickle', name: 'Sirppi', part: 'sirpin', gen: 'sirpin',
+      basePrice: 26, minRep: 5,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: true, time: 120,
+      shape: SHAPE_SICKLE,
+      // sisäkaaren terä kärjestä kantaan
+      edge: [[20, 5], [19, 4], [18, 3], [17, 2], [16, 2], [15, 2], [14, 1], [13, 1], [12, 1], [11, 1],
+        [10, 1], [9, 1], [8, 1], [7, 2], [6, 2], [5, 3], [4, 3], [3, 4], [3, 5], [2, 6], [2, 7], [2, 8],
+        [3, 9], [4, 10], [5, 11], [6, 11], [7, 12], [8, 12], [9, 12], [10, 12], [11, 12]],
+      wishes: ['sharp', 'light', 'durable', 'fast'],
+      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench', 'grind'], masterOf: null,
+      recipe: { price: 75, minRep: 5, source: 'shop',
+        desc: 'Kaareva terä viljan leikkuuseen. Sisäkaaren hionta vaatii tarkkuutta.' },
+    },
+    key: {
+      id: 'key', name: 'Avain', part: 'avaimen', gen: 'avaimen',
+      basePrice: 22, minRep: 10,
+      units: { min: 1, max: 2, ideal: 1 }, hits: 6, grind: false, time: 100,
+      shape: SHAPE_KEY, edge: null,
+      wishes: ['beautiful', 'durable', 'fast'],
+      group: 'arki', stages: ['heat', 'hammer', 'shape', 'engrave'], masterOf: null,
+      recipe: { price: 90, minRep: 10, source: 'shop',
+        desc: 'Arkun tai oven avain. Pieni työ, mutta kaiverrettu kahva ilahduttaa.' },
+    },
+
+    // --- Aseet ---
+    dagger: {
+      id: 'dagger', name: 'Tikari', part: 'tikarin', gen: 'tikarin',
+      basePrice: 42, minRep: 15,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 12, grind: true, time: 125,
+      shape: SHAPE_DAGGER, edge: bladeEdges(SHAPE_DAGGER, 9),
+      wishes: ['sharp', 'light', 'beautiful', 'fast'],
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind'], masterOf: null,
+      recipe: { price: 130, minRep: 15, source: 'shop',
+        desc: 'Lyhyt kaksiteräinen ase vyölle. Kauppiaat ja vartijat haluavat sellaisen.' },
+    },
+    spear: {
+      id: 'spear', name: 'Keihäänkärki', part: 'keihäänkärjen', gen: 'keihäänkärjen',
+      basePrice: 52, minRep: 20,
+      units: { min: 2, max: 3, ideal: 2 }, hits: 12, grind: true, time: 160,
+      shape: SHAPE_SPEAR, edge: bladeEdges(SHAPE_SPEAR, 12),
+      wishes: ['sharp', 'durable', 'light', 'fast'],
+      group: 'ase', stages: ['heat', 'hammer', 'weld', 'shape', 'quench', 'grind'], masterOf: null,
+      recipe: { price: 160, minRep: 20, source: 'shop',
+        desc: 'Lehtimäinen kärki, jonka putki takohitsataan varren ympärille sopivaksi.' },
+    },
+    mace: {
+      id: 'mace', name: 'Nuijan pää', part: 'nuijan pään', gen: 'nuijan pään',
+      basePrice: 64, minRep: 30,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 18, grind: false, time: 160,
+      shape: SHAPE_MACE, edge: null,
+      wishes: ['durable', 'beautiful', 'fast'],
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'weld', 'quench'], masterOf: null,
+      recipe: { price: 210, minRep: 30, source: 'shop',
+        desc: 'Laipallinen nuijan pää. Laipat takohitsataan runkoon, ja kypärät rytisevät.' },
+    },
+
+    // --- Koriste-esineet ---
+    candle: {
+      id: 'candle', name: 'Kynttilänjalka', part: 'kynttilänjalan', gen: 'kynttilänjalan',
+      basePrice: 40, minRep: 20,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 8, grind: false, time: 125,
+      shape: SHAPE_CANDLE, edge: null,
+      wishes: ['beautiful', 'light', 'fast'],
+      group: 'koriste', stages: ['heat', 'hammer', 'shape', 'engrave'], masterOf: null,
+      recipe: { price: 120, minRep: 20, source: 'shop',
+        desc: 'Kolmijalkainen jalka pöydälle tai alttarille. Kaunis metalli maksaa itsensä takaisin.' },
+    },
+    hinge: {
+      id: 'hinge', name: 'Koristeltu sarana', part: 'koristellun saranan', gen: 'koristellun saranan',
+      basePrice: 50, minRep: 25,
+      units: { min: 1, max: 2, ideal: 1 }, hits: 8, grind: false, time: 150,
+      shape: SHAPE_HINGE, edge: null,
+      wishes: ['beautiful', 'durable', 'fast'],
+      group: 'koriste', stages: ['heat', 'hammer', 'shape', 'rivet', 'engrave'], masterOf: null,
+      recipe: { price: 150, minRep: 25, source: 'blueprint',
+        desc: 'Liljapäinen saranaraudoitus kirkon tai kartanon oveen. Opitaan asiakkaan piirustuksesta.' },
+    },
+    ring: {
+      id: 'ring', name: 'Sormus', part: 'sormuksen', gen: 'sormuksen',
+      basePrice: 50, minRep: 50,   // 1 harkko + 3 vaihetta: 60 oli ~2x miekan tuotto/min
+      units: { min: 1, max: 1, ideal: 1 }, hits: 4, grind: false, time: 100,
+      shape: SHAPE_RING, edge: null,
+      wishes: ['beautiful', 'light', 'fast'],
+      group: 'koriste', stages: ['heat', 'shape', 'engrave'], masterOf: null,
+      recipe: { price: 220, minRep: 50, source: 'blueprint',
+        desc: 'Sinettisormus hienolle sormelle. Pieni, mutta kaiverrus näkyy kauas. Opitaan piirustuksesta.' },
+    },
+
+    // --- Varusteet ---
+    helmet: {
+      id: 'helmet', name: 'Kypärä', part: 'kypärän', gen: 'kypärän',
+      basePrice: 85, minRep: 35,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 14, grind: false, time: 150,
+      shape: SHAPE_HELMET, edge: null,
+      wishes: ['durable', 'light', 'beautiful', 'fast'],
+      group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench'], masterOf: null,
+      recipe: { price: 260, minRep: 35, source: 'shop',
+        desc: 'Nenäsuojainen kupukypärä. Levy taotaan kuvuksi ja reunavanne niitataan kiinni.' },
+    },
+    mail: {
+      id: 'mail', name: 'Rengaspanssari', part: 'rengaspanssarin', gen: 'rengaspanssarin',
+      basePrice: 100, minRep: 40,
+      units: { min: 4, max: 6, ideal: 5 }, hits: 16, grind: false, time: 150,
+      shape: SHAPE_MAIL, edge: null,
+      wishes: ['durable', 'light', 'fast'],
+      group: 'varuste', stages: ['heat', 'hammer', 'rivet'], masterOf: null,
+      recipe: { price: 300, minRep: 40, source: 'shop',
+        desc: 'Tuhansia renkaita, joista jokainen pujotetaan neljään naapuriin ja niitataan. Kärsivällisyyttä.' },
+    },
+    spurs: {
+      id: 'spurs', name: 'Kannukset', part: 'kannukset', gen: 'kannusten',
+      basePrice: 68, minRep: 45,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: false, time: 135,
+      shape: SHAPE_SPURS, edge: null,
+      wishes: ['beautiful', 'light', 'durable', 'fast'],
+      group: 'varuste', stages: ['heat', 'hammer', 'shape', 'engrave'], masterOf: null,
+      recipe: { price: 200, minRep: 45, source: 'blueprint',
+        desc: 'Ratsastajan kannukset tähtipyörällä. Ritarit ovat niistä tarkkoja. Opitaan piirustuksesta.' },
+    },
+
+    // --- Mestariversiot ---
+    waraxe: {
+      id: 'waraxe', name: 'Sotakirves', part: 'sotakirveen', gen: 'sotakirveen',
+      basePrice: 72, minRep: 40,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 22, grind: true, time: 230,
+      shape: SHAPE_WARAXE, edge: rightEdge(SHAPE_WARAXE),
+      wishes: ['sharp', 'durable', 'beautiful', 'light', 'fast'],
+      group: 'ase', stages: ['heat', 'hammer', 'weld', 'shape', 'quench', 'grind'], masterOf: 'axe',
+      recipe: { price: 340, minRep: 40, source: 'merchant',
+        desc: 'Partainen sotakirves takapiikillä. Teräksinen terä hitsataan rautaiseen runkoon.' },
+    },
+    knightsword: {
+      id: 'knightsword', name: 'Ritarin miekka', part: 'ritarin miekan', gen: 'ritarin miekan',
+      basePrice: 155, minRep: 55,
+      units: { min: 4, max: 6, ideal: 5 }, hits: 28, grind: true, time: 270,
+      shape: SHAPE_KNIGHTSWORD, edge: bladeEdges(SHAPE_KNIGHTSWORD, 13),
+      wishes: ['sharp', 'beautiful', 'light', 'durable', 'fast'],
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'engrave'], masterOf: 'sword',
+      recipe: { price: 520, minRep: 55, source: 'merchant',
+        desc: 'Pitkä, tasapainoinen terä ja leveä väistin. Kaiverrus kertoo, kenen miekka on.' },
+    },
+    tourneyhelm: {
+      id: 'tourneyhelm', name: 'Turnauskypärä', part: 'turnauskypärän', gen: 'turnauskypärän',
+      basePrice: 175, minRep: 65,
+      units: { min: 4, max: 6, ideal: 5 }, hits: 20, grind: false, time: 230,
+      shape: SHAPE_TOURNEYHELM, edge: null,
+      wishes: ['durable', 'beautiful', 'light', 'fast'],
+      group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench', 'engrave'], masterOf: 'helmet',
+      recipe: { price: 600, minRep: 65, source: 'merchant',
+        desc: 'Umpinainen ruukkukypärä silmärakoineen. Turnauksissa ei katsota hintaa, vaan kiiltoa.' },
     },
   };
 
@@ -220,32 +650,39 @@
   // ASIAKKAAT (mainevaatimuksen mukaisessa järjestyksessä)
   // Lisäkentät (valinnaisia): mats = materiaalit joita tyyppi todennäköisimmin vaatii
   //   (matChance-tilanteessa), favWishes = tyypin suosimat toiveet.
+  // blueprintChance = todennäköisyys, että asiakas tuo piirustuksen tuntemattomasta esineestä.
   // ---------------------------------------------------------------------------
   const CUSTOMERS = [
-    { id: 'villager', name: 'Kyläläinen', minRep: 0, items: ['nails', 'horseshoe'],
+    { id: 'villager', name: 'Kyläläinen', minRep: 0, items: ['nails', 'horseshoe', 'shovel', 'sickle', 'key'],
       budget: 1.0, patience: 1.0, toughness: 0.25, wishChance: 0.2, matChance: 0.05, repairChance: 0.25,
+      blueprintChance: 0.06,
       names: ['Matti', 'Liisa', 'Pekka', 'Kaisa', 'Heikki', 'Anni', 'Juho', 'Elina', 'Olli', 'Marketta', 'Simo', 'Aino'],
       style: 'peasant', mats: ['iron'], favWishes: ['durable', 'fast'] },
-    { id: 'farmer', name: 'Talollinen', minRep: 5, items: ['nails', 'horseshoe', 'axe'],
+    { id: 'farmer', name: 'Talollinen', minRep: 5, items: ['nails', 'horseshoe', 'axe', 'shovel', 'sickle', 'candle'],
       budget: 1.1, patience: 0.95, toughness: 0.45, wishChance: 0.35, matChance: 0.1, repairChance: 0.3,
+      blueprintChance: 0.08,
       names: ['Antti', 'Riitta', 'Jaakko', 'Maija', 'Tuomas', 'Kerttu', 'Lauri', 'Helka', 'Martti', 'Saara'],
       style: 'farmer', mats: ['iron', 'steel'], favWishes: ['durable', 'fast', 'sharp'] },
-    { id: 'merchant', name: 'Kauppias', minRep: 15, items: ['nails', 'horseshoe', 'axe', 'sword'],
+    { id: 'merchant', name: 'Kauppias', minRep: 15, items: ['nails', 'horseshoe', 'axe', 'sword', 'key', 'hinge', 'candle', 'ring', 'dagger'],
       budget: 1.3, patience: 0.8, toughness: 0.7, wishChance: 0.45, matChance: 0.35, repairChance: 0.15,
+      blueprintChance: 0.15,
       names: ['Henrik', 'Margareta', 'Klaus', 'Agneta', 'Pietari', 'Brita', 'Hannu', 'Ulrika', 'Didrik', 'Gertrud'],
-      style: 'merchant', mats: ['bronze', 'steel', 'silver'], favWishes: ['beautiful', 'fast', 'light'] },
-    { id: 'guard', name: 'Vartija', minRep: 30, items: ['horseshoe', 'axe', 'sword'],
+      style: 'merchant', mats: ['bronze', 'steel', 'silver', 'whitebronze'], favWishes: ['beautiful', 'fast', 'light'] },
+    { id: 'guard', name: 'Vartija', minRep: 30, items: ['horseshoe', 'axe', 'sword', 'spear', 'mace', 'helmet', 'mail', 'dagger'],
       budget: 1.25, patience: 0.75, toughness: 0.45, wishChance: 0.5, matChance: 0.3, repairChance: 0.35,
+      blueprintChance: 0.08,
       names: ['Erkki', 'Sigfrid', 'Mikko', 'Ragnar', 'Jussi', 'Eino', 'Sven', 'Kustaa'],
       style: 'guard', mats: ['steel', 'iron'], favWishes: ['durable', 'sharp'] },
-    { id: 'knight', name: 'Ritari', minRep: 50, items: ['sword', 'axe', 'horseshoe'],
+    { id: 'knight', name: 'Ritari', minRep: 50, items: ['sword', 'axe', 'horseshoe', 'helmet', 'mail', 'spurs', 'knightsword', 'waraxe', 'tourneyhelm'],
       budget: 1.6, patience: 0.7, toughness: 0.35, wishChance: 0.65, matChance: 0.5, repairChance: 0.3,
+      blueprintChance: 0.12,
       names: ['Herra Arvid', 'Herra Torkel', 'Herra Knut', 'Herra Sten', 'Rouva Kristina', 'Herra Måns', 'Rouva Ingeborg'],
-      style: 'knight', mats: ['steel', 'silver'], favWishes: ['sharp', 'durable', 'light'] },
-    { id: 'noble', name: 'Aatelinen', minRep: 75, items: ['sword', 'axe', 'horseshoe'],
+      style: 'knight', mats: ['steel', 'silver', 'damascus'], favWishes: ['sharp', 'durable', 'light'] },
+    { id: 'noble', name: 'Aatelinen', minRep: 75, items: ['sword', 'axe', 'horseshoe', 'ring', 'spurs', 'knightsword', 'tourneyhelm', 'candle'],
       budget: 2.1, patience: 0.6, toughness: 0.3, wishChance: 0.8, matChance: 0.7, repairChance: 0.1,
+      blueprintChance: 0.14,
       names: ['Kreivi Ulfsson', 'Kreivitär Elin', 'Vapaaherra Gyllen', 'Herttuatar Sofia', 'Paroni Leijona', 'Kreivi Hornsköld'],
-      style: 'noble', mats: ['silver', 'bronze', 'steel'], favWishes: ['beautiful', 'light', 'sharp'] },
+      style: 'noble', mats: ['silver', 'bronze', 'steel', 'damascus', 'whitebronze'], favWishes: ['beautiful', 'light', 'sharp'] },
   ];
 
   // ---------------------------------------------------------------------------
@@ -270,13 +707,39 @@
     quench: { name: 'Sammutusallas', desc: 'Leveämpi karkaisuikkuna', levels: [
       { cost: 0,   val: 1.0,  name: 'Vesisanko' },
       { cost: 45,  val: 1.25, name: 'Puusaavi' },
-      { cost: 130, val: 1.5,  name: 'Öljyallas' },
+      { cost: 130, val: 1.5,  name: 'Tammisaavi' },
       { cost: 340, val: 1.75, name: 'Lähdevesiallas' } ] },
     grind: { name: 'Hiomakivi', desc: 'Hionta terävöittää nopeammin', levels: [
       { cost: 0,   val: 1.0,  name: 'Kovasin' },
       { cost: 55,  val: 1.25, name: 'Kammella pyörivä kivi' },
       { cost: 150, val: 1.55, name: 'Polkukivi' },
       { cost: 380, val: 1.9,  name: 'Vesirattaan kivi' } ] },
+
+    // --- Laajennus 2 ---
+    // tongs: metallin jäähtymisen jakaja (metalli jäähtyy cool / val)
+    tongs: { name: 'Pihdit', desc: 'Parempi ote: metalli jäähtyy hitaammin', levels: [
+      { cost: 0,   val: 1.0,  name: 'Kuluneet pihdit' },
+      { cost: 45,  val: 1.25, name: 'Kaarileukapihdit' },
+      { cost: 130, val: 1.5,  name: 'Sepän pihtisarja' },
+      { cost: 330, val: 1.8,  name: 'Mestarin pihdit' } ] },
+    // coal: hiilten hiipumisen kerroin (pienempi = hiilet pysyvät kuumina pidempään)
+    coal: { name: 'Kivihiili', desc: 'Hiilet hiipuvat hitaammin ahjossa', levels: [
+      { cost: 0,   val: 1.0,  name: 'Puuhiili' },
+      { cost: 40,  val: 0.8,  name: 'Kuiva lehtipuuhiili' },
+      { cost: 120, val: 0.65, name: 'Kivihiili' },
+      { cost: 310, val: 0.5,  name: 'Koksi' } ] },
+    // oil: taso 0 = ei öljyä (val 0); tasot 1-3 = öljy käytössä, val = öljyn ikkunan leveyskerroin
+    oil: { name: 'Öljyallas', desc: 'Karkaisu öljyyn: leveämpi ikkuna, vähemmän halkeamia', levels: [
+      { cost: 0,   val: 0,    name: 'Ei öljyä' },
+      { cost: 90,  val: 1.0,  name: 'Talisaavi' },
+      { cost: 200, val: 1.3,  name: 'Pellavaöljyallas' },
+      { cost: 400, val: 1.6,  name: 'Lämmitetty öljyallas' } ] },
+    // molds: muotoiluvaiheen aloitusaukkojen kerroin (pienempi = valmiimpi alku)
+    molds: { name: 'Taontamuotit', desc: 'Valmiimpi aihio muotoilun alkuun', levels: [
+      { cost: 0,   val: 1.0,  name: 'Ei muotteja' },
+      { cost: 60,  val: 0.75, name: 'Tuurna ja pistimet' },
+      { cost: 160, val: 0.55, name: 'Alasimen muottirauta' },
+      { cost: 380, val: 0.4,  name: 'Mestarin muottisarja' } ] },
   };
 
   function upgradeVal(key) {
@@ -311,7 +774,9 @@
   //   orderMat           {material} = MATERIALS[].elat (raudasta / teräksestä / ...)
   //   haggle.offer, haggle.counterOk  {price} = valmis rahamerkkijono, esim. S.fmtMoney(n) -> "12 mk"
   //   greetName          {name} = asiakkaan nimi (valinnainen lisäkenttä)
-  //   Muissa kentissä ei placeholdereita.
+  //   blueprint          {item} = ITEMS[].part (kuten order)
+  //   learned            {item} = ITEMS[].name tai MATERIALS[].name (opittu resepti)
+  //   Muissa kentissä (myös merchant*) ei placeholdereita.
   // Placeholderit eivät koskaan ole lauseen alussa paitsi {price} (numero) ja {name}.
   // ---------------------------------------------------------------------------
   const LINES = {
@@ -619,6 +1084,55 @@
       'Taas yksi päivä alasimen ääressä.',
       'Kapakasta kuuluu laulua. Ansaittu lepo.',
     ],
+
+    // --- Laajennus 2: piirustukset ja kiertelevä kauppias ---
+    blueprint: [
+      'Toin piirustuksen. Osaisitko takoa tämän mukaan {item}?',
+      'Katso tätä piirrosta. Juuri tämän mukaan tarvitsisin {item}.',
+      'Isoisäni piirsi tämän aikoinaan. Saisitko tehtyä siitä {item}?',
+      'Tässä on kaavio, sain sen etelän sepältä. Takoisitko minulle {item}?',
+      'En tiedä, osaatko, mutta tässä on piirustus. Haluaisin {item}.',
+      'Piirsin tämän itse kynttilän valossa. Tee minulle {item}, ole hyvä.',
+    ],
+    learned: [
+      'Pidä piirustus, en tarvitse sitä enää. Nyt osaat takoa: {item}.',
+      'Opit sen nopeasti! Tästä lähtien pajastasi saa: {item}.',
+      'Tuo piirros jää sinulle. Uusi taito: {item}.',
+      'Näyttää siltä, että taito tarttui. Muista tämä: {item}.',
+      'Hyvä! Kerron kaikille, että täältä saa nyt: {item}.',
+    ],
+    merchantGreet: [
+      'Terve, seppä! Kiertelevä kauppias, tieltä tullut ja tielle menossa.',
+      'Päivää päivää! Tuon tietoa kaukaisista pajoista, hyvään hintaan tietysti.',
+      'Hei vain! Kävin juuri Visbyssä, Lyypekissä ja vähän eksyksissä.',
+      'Tervehdys! Repussani on enemmän salaisuuksia kuin papin rippituolissa.',
+      'Päivää, mestari! Ei, en myy hevosia. Vain viisautta, ja sitäkin rajoitetusti.',
+      'No terve! Taas kylmä matka, mutta pajassasi on lämmin. Ja kauppa kutsuu.',
+    ],
+    merchantPitch: [
+      'Katso näitä kääröjä. Jokainen on aidon sepän käsialaa, vannon partani kautta.',
+      'Tällaisia ei näe joka päivä. Ei ainakaan näin edullisesti.',
+      'Ostitpa yhden tai kolme, en kerro kilpailijoillesi mitään.',
+      'Nämä opit maksavat itsensä takaisin jo ensimmäisestä työstä. Melkein.',
+      'Valitse huolella. Ensi kerralla en ehkä ole näin anteliaalla tuulella.',
+      'Damaskon mestarit itkisivät, jos tietäisivät, mitä täällä myydään.',
+    ],
+    merchantBye: [
+      'Hyvästi, seppä! Tie kutsuu, ja kapakka sen varrella.',
+      'Kiitos kaupoista! Tai kuuntelusta, sekin on jotain.',
+      'Jatkan matkaa. Pidä ahjo kuumana, palaan vielä.',
+      'Näkemiin! Jos joku kysyy, en ollut täällä.',
+      'Hyvää jatkoa! Seuraavalla kerralla tuon vielä parempia.',
+      'Jumalan haltuun. Ja vasara käteen, töitä riittää.',
+    ],
+    merchantNoMoney: [
+      'Kukkarosi on kevyempi kuin luulit. Ehkä ensi kerralla.',
+      'Ei, ei. Viisaus maksaa, eikä se ota velkaa.',
+      'Takoa ensin, ostaa sitten. Niin se maailma toimii.',
+      'Hmm. Tuolla rahalla saisit vain kääreen, et sisältöä.',
+      'Velaksi en myy. Viimeinen velallinen pakeni Ruotsiin, ja hevoseni kanssa.',
+      'Säästä vielä hetki. Minä en katoa minnekään. No, kylläkin, mutta palaan.',
+    ],
   };
 
   // '{price}' -> vars.price. Puuttuva muuttuja jätetään ennalleen.
@@ -628,5 +1142,93 @@
     return str.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m));
   }
 
-  S.data = { MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, fmt, wishScore, upgradeVal, repTier };
+  // ---------------------------------------------------------------------------
+  // RESEPTIT
+  // S.state.recipes = taulukko tunnettuja item- ja materiaali-id:itä.
+  // Vanhassa tallennuksessa kenttä voi puuttua -> käytetään oletuslistaa.
+  // ---------------------------------------------------------------------------
+  const DEFAULT_RECIPES = ['nails', 'horseshoe', 'axe', 'sword', 'iron', 'steel', 'bronze', 'silver'];
+
+  // Vaiheiden suomenkieliset nimet (esim. reseptikaupan "takomisvaiheet lyhyesti").
+  const STAGE_NAMES = {
+    material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
+    grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
+    engrave: 'Kaiverrus',
+  };
+
+  const RECIPE_GROUP_ORDER = ['arki', 'ase', 'varuste', 'koriste', 'seos'];
+
+  function recipeEntry(id) {
+    return ITEMS[id] || MATERIALS[id] || null;
+  }
+
+  // true jos id on tunnettu. Esineet/materiaalit joilla recipe on null ovat aina tunnettuja.
+  function knows(id) {
+    if (id === undefined || id === null) return false;
+    const st = S.state;
+    const list = st && Array.isArray(st.recipes) ? st.recipes : DEFAULT_RECIPES;
+    if (list.indexOf(id) >= 0) return true;
+    const e = recipeEntry(id);
+    return !!(e && !e.recipe);
+  }
+
+  // Lisää id:n tunnettuihin. Palauttaa true jos resepti oli uusi.
+  function learn(id) {
+    const st = S.state;
+    if (!st || !recipeEntry(id)) return false;
+    if (!Array.isArray(st.recipes)) st.recipes = DEFAULT_RECIPES.slice();
+    if (st.recipes.indexOf(id) >= 0) return false;
+    st.recipes.push(id);
+    return true;
+  }
+
+  // Korjauksessa säilytettävät vaiheet (esineen omassa järjestyksessä).
+  const REPAIR_STAGES = ['heat', 'hammer', 'shape', 'quench', 'rivet'];
+
+  // Takomisketju. Uusi työ: ['material', ...]; korjaus ilman materiaalivaihetta.
+  function stagesFor(itemId, matId, repair) {
+    const it = ITEMS[itemId];
+    let chain;
+    if (it && Array.isArray(it.stages) && it.stages.length) chain = it.stages.slice();
+    else {
+      chain = ['heat', 'hammer', 'shape', 'quench'];
+      if (it && it.grind) chain.push('grind');
+    }
+    if (repair) {
+      const rep = chain.filter((k) => REPAIR_STAGES.indexOf(k) >= 0);
+      return rep.length ? rep : ['heat', 'hammer', 'shape', 'quench'];
+    }
+    const mat = matId ? MATERIALS[matId] : null;
+    const extra = mat && Array.isArray(mat.extraStages) ? mat.extraStages.filter((k) => chain.indexOf(k) < 0) : [];
+    if (extra.length) {
+      const hi = chain.indexOf('heat');
+      chain.splice(hi >= 0 ? hi + 1 : 0, 0, ...extra);
+    }
+    return ['material'].concat(chain);
+  }
+
+  // Kaikki opittavat reseptit (recipe != null), ryhmittäin ja hinnan mukaan.
+  function recipeList() {
+    const out = [];
+    for (const id of Object.keys(ITEMS)) {
+      const it = ITEMS[id];
+      if (!it || !it.recipe) continue;
+      const r = it.recipe;
+      out.push({ id, kind: 'item', name: it.name, price: r.price || 0, minRep: r.minRep || 0,
+        source: r.source || 'shop', desc: r.desc || '', group: it.group || 'arki' });
+    }
+    for (const id of Object.keys(MATERIALS)) {
+      const m = MATERIALS[id];
+      if (!m || !m.recipe) continue;
+      const r = m.recipe;
+      out.push({ id, kind: 'material', name: m.name, price: r.price || 0, minRep: r.minRep || 0,
+        source: r.source || 'merchant', desc: r.desc || '', group: 'seos' });
+    }
+    const gi = (g) => { const i = RECIPE_GROUP_ORDER.indexOf(g); return i < 0 ? 99 : i; };
+    out.sort((a, b) => gi(a.group) - gi(b.group) || a.price - b.price);
+    return out;
+  }
+
+  S.data = { MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, fmt, wishScore, upgradeVal, repTier,
+    DEFAULT_RECIPES, STAGE_NAMES, knows, learn, stagesFor, recipeList };
 })();

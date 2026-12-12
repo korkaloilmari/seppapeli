@@ -112,7 +112,9 @@
   function itemGen(it) { return it.gen || lower(it.name); }
   function unlockedMats() {
     const rep = (S.state && S.state.rep) || 0;
-    return Object.values(D().MATERIALS || {}).filter((m) => m && (m.minRep || 0) <= rep);
+    return Object.entries(D().MATERIALS || {})
+      .filter(([k, m]) => m && (m.minRep || 0) <= rep && knows(k))
+      .map(([k, m]) => (m.id ? m : Object.assign({ id: k }, m)));
   }
   const FALLBACK_TYPE = {
     id: 'villager', name: 'Kyläläinen', minRep: 0, items: ['nails', 'horseshoe'], budget: 1, patience: 1,
@@ -173,7 +175,110 @@
     if (!Array.isArray(st.today.log)) st.today.log = [];
     if (typeof st.today.spent !== 'number') st.today.spent = 0;
     if (typeof st.today.visitors !== 'number') st.today.visitors = 0;
+    if (typeof st.today.recipes !== 'number') st.today.recipes = 0;   // reseptiostot (kauppias + reseptikauppa)
+    // laajennus 2: reseptit ja kiertelevä kauppias (vanhat tallennukset)
+    if (!Array.isArray(st.recipes)) st.recipes = defaultRecipes().slice();
+    st.recipes = st.recipes.filter((r) => typeof r === 'string' && r);
+    if (!st.merchant || typeof st.merchant !== 'object') st.merchant = { day: 0 };
+    if (typeof st.merchant.day !== 'number') st.merchant.day = 0;
+    if (typeof st.merchant.checked !== 'number') st.merchant.checked = 0;
+    if (typeof st.merchant.due !== 'number') st.merchant.due = 0;
   }
+
+  // ------------------------------------------------------------------
+  // Reseptit (S.data.knows / learn / stagesFor / recipeList; puolustavat fallbackit)
+  // ------------------------------------------------------------------
+  const DEFAULT_RECIPES = ['nails', 'horseshoe', 'axe', 'sword', 'iron', 'steel', 'bronze', 'silver'];
+  const STAGE_NAMES = {
+    material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
+    grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus', engrave: 'Kaiverrus',
+  };
+  const GROUPS = [
+    { id: 'arki', label: 'Arki' }, { id: 'ase', label: 'Aseet' },
+    { id: 'varuste', label: 'Varusteet' }, { id: 'koriste', label: 'Koriste' },
+  ];
+  const MAT_GROUP = { id: 'seos', label: 'Seokset' };
+  function defaultRecipes() {
+    const d = D().DEFAULT_RECIPES;
+    return Array.isArray(d) && d.length ? d : DEFAULT_RECIPES;
+  }
+  function stageName(id) {
+    const m = D().STAGE_NAMES;
+    return (m && typeof m[id] === 'string' && m[id]) || STAGE_NAMES[id] || String(id);
+  }
+
+  function recipeObj(id) {
+    return (D().ITEMS || {})[id] || (D().MATERIALS || {})[id] || null;
+  }
+  // tunnettu: S.data.knows, muuten S.state.recipes; recipe null/puuttuu = tunnettu alusta
+  function knows(id) {
+    if (!id) return false;
+    const ob = recipeObj(id);
+    if (ob && !ob.recipe) return true;
+    const f = D().knows;
+    if (typeof f === 'function') {
+      const v = safe(() => f(id), null);
+      if (typeof v === 'boolean') return v;
+    }
+    const r = S.state && S.state.recipes;
+    return Array.isArray(r) ? r.indexOf(id) >= 0 : defaultRecipes().indexOf(id) >= 0;
+  }
+  // palauttaa true jos resepti oli uusi
+  function learn(id) {
+    if (!id || !S.state) return false;
+    const before = knows(id);
+    const f = D().learn;
+    let v = null;
+    if (typeof f === 'function') v = safe(() => f(id), null);
+    if (!Array.isArray(S.state.recipes)) S.state.recipes = defaultRecipes().slice();
+    if (S.state.recipes.indexOf(id) < 0) S.state.recipes.push(id);   // varmistus (DATA tekee saman)
+    return typeof v === 'boolean' ? (v || !before) : !before;
+  }
+  function stagesOf(itemId) {
+    const f = D().stagesFor;
+    if (typeof f === 'function') {
+      const r = safe(() => f(itemId, null, false), null);
+      if (Array.isArray(r) && r.length) return r;
+    }
+    const it = itemObj(itemId);
+    if (Array.isArray(it.stages) && it.stages.length) return ['material'].concat(it.stages);
+    const out = ['material', 'heat', 'hammer', 'shape', 'quench'];
+    if (it.grind) out.push('grind');
+    return out;
+  }
+  // lyhyt vaihelista näytettäväksi (materiaalivaihe on kaikilla, jätetään pois)
+  function stagesText(itemId) {
+    return stagesOf(itemId).filter((s) => s !== 'material').map(stageName).join(' · ');
+  }
+  function normRecipe(r) {
+    const ITEMS = D().ITEMS || {}, MATS = D().MATERIALS || {};
+    const kind = r.kind === 'material' || r.kind === 'item' ? r.kind : (ITEMS[r.id] ? 'item' : 'material');
+    const ob = (kind === 'item' ? ITEMS[r.id] : MATS[r.id]) || {};
+    const rc = ob.recipe || {};
+    const num = (a, b, c) => (typeof a === 'number' && isFinite(a)) ? a : (typeof b === 'number' && isFinite(b)) ? b : c;
+    return {
+      id: r.id, kind,
+      name: r.name || ob.name || String(r.id),
+      price: Math.max(0, Math.round(num(r.price, rc.price, 50))),
+      minRep: num(r.minRep, rc.minRep, ob.minRep || 0),
+      source: r.source || rc.source || 'shop',
+      desc: r.desc || rc.desc || ob.desc || '',
+      group: kind === 'material' ? 'seos' : (r.group || ob.group || 'arki'),
+    };
+  }
+  function recipeList() {
+    let list = null;
+    const f = D().recipeList;
+    if (typeof f === 'function') list = safe(() => f(), null);
+    if (!Array.isArray(list)) {
+      list = [];
+      for (const [id, it] of Object.entries(D().ITEMS || {})) if (it && it.recipe) list.push({ id, kind: 'item' });
+      for (const [id, m] of Object.entries(D().MATERIALS || {})) if (m && m.recipe) list.push({ id, kind: 'material' });
+    }
+    return list.filter((r) => r && typeof r.id === 'string' && recipeObj(r.id)).map(normRecipe);
+  }
+  // ilmoitusteksti (LINES.learned on asiakkaan repliikki, ks. deliver)
+  function learnedLine(name) { return 'Opit reseptin: ' + name + '!'; }
 
   // ------------------------------------------------------------------
   // Piirtoapurit
@@ -211,6 +316,10 @@
     const sz = S.spr && S.spr.ITEM_SIZE && S.spr.ITEM_SIZE[itemId];
     return sz ? sz[1] : 26;
   }
+  function itemW(itemId) {
+    const sz = S.spr && S.spr.ITEM_SIZE && S.spr.ITEM_SIZE[itemId];
+    return sz ? sz[0] : 26;
+  }
   // asiakkaan paikka ja oviaukkorajaus kävellessä
   function walkPos() {
     const t = sh.walkT, FEET = feetY();
@@ -231,7 +340,7 @@
   }
   function icon(ctx, name, x, y) {
     if (hasSpr('drawIcon')) { S.spr.drawIcon(ctx, name, Math.round(x), Math.round(y)); return; }
-    const c = { coin: '#e8c040', star: '#ffd36a', starEmpty: '#5a4a30', clock: '#c9cbd2', heart: '#d04a3a' }[name] || '#888';
+    const c = { coin: '#e8c040', star: '#ffd36a', starEmpty: '#5a4a30', clock: '#c9cbd2', heart: '#d04a3a', scroll: '#e8d6ae', book: '#7a2633', pouch: '#8a5a32' }[name] || '#888';
     S.rect(x + 1, y + 1, 7, 7, c);
   }
   function iconBig(ctx, name, x, y) {
@@ -276,12 +385,14 @@
     order: null, speech: null, orderReady: false, skipFrame: false,
     hag: null, paid: null, farewellT: 0, itemT: 0, landed: false,
     banner: 0, bannerLine: '', menu: false, moneyAtAccept: 0, lastName: '', seq: 0, sparkT: 0,
+    learnT: 0, learnLine: '', mSel: 0,
   };
   S.shop = { current: null };
+  const LEARN_SHOW = 4.5;    // "Opit reseptin" -ilmoituksen kesto (s)
 
   function resetShop() {
     sh.phase = 'gap'; sh.order = null; sh.speech = null; sh.hag = null; sh.paid = null;
-    sh.menu = false; sh.cx = DOOR_X; sh.gapT = 1.5;
+    sh.menu = false; sh.cx = DOOR_X; sh.gapT = 1.5; sh.learnT = 0; sh.mSel = 0;
     S.shop.current = null;
   }
 
@@ -322,15 +433,24 @@
     const type = weightedPick(types, types.map((t, i) => 1 + i * 1.2));
 
     const ITEMS = D().ITEMS || {};
-    let items = (type.items || []).filter((id) => ITEMS[id] && (ITEMS[id].minRep || 0) <= rep);
-    if (!items.length) items = Object.keys(ITEMS).filter((id) => (ITEMS[id].minRep || 0) <= rep);
-    if (!items.length) items = Object.keys(ITEMS);
-    if (!items.length) items = ['nails'];
-    const itemId = S.pick(items);
-    const item = itemObj(itemId);
+    const okItem = (id) => ITEMS[id] && (ITEMS[id].minRep || 0) <= rep && knows(id);
+    let items = (type.items || []).filter(okItem);
+    if (!items.length) items = Object.keys(ITEMS).filter(okItem);
+    if (!items.length) items = Object.keys(ITEMS).filter((id) => knows(id));
+    if (!items.length) items = (ITEMS.nails || !Object.keys(ITEMS).length) ? ['nails'] : [Object.keys(ITEMS)[0]];
+    let itemId = S.pick(items);
 
     const mats = unlockedMats();
-    const repair = Math.random() < (type.repairChance || 0);
+    // Piirustustilaus: asiakas tuo piirustuksen esineestä, jota ei vielä osata
+    let blueprint = false;
+    const bpChance = typeof type.blueprintChance === 'number' ? type.blueprintChance : 0;
+    if (bpChance > 0 && Math.random() < bpChance) {
+      const bp = pickBlueprint(type, rep);
+      // rahalukko: jos materiaaleihin ei ole varaa, tavallinen tilaus/korjaus voittaa
+      if (bp && (S.state.money || 0) >= minJobCost({ item: bp, material: null })) { itemId = bp; blueprint = true; }
+    }
+    const item = itemObj(itemId);
+    const repair = !blueprint && Math.random() < (type.repairChance || 0);
     let material = null;
     if (repair) material = mats.length ? S.pick(mats).id : 'iron';
     else if (mats.length && Math.random() < (type.matChance || 0)) {
@@ -354,8 +474,15 @@
     const look = hasSpr('makeLook') ? safe(() => S.spr.makeLook(type.style || 'peasant'), null) : null;
     const customer = { typeId: type.id, type, name, look, patience: 1, mood: 'neutral', warned: false };
     const o = { id: ++sh.seq, customer, item: itemId, material, wish, repair, budget: type.budget || 1 };
+    if (blueprint) {
+      o.blueprint = true;
+      // kallis materiaalivaatimus ei saa kääntää piirustusta korjaukseksi: luovutaan vaatimuksesta
+      if (o.material && (S.state.money || 0) < minJobCost(o)) o.material = null;
+      // varmistus: jos rahat eivät silti riitä, tavallinen tilaus ja normaali korjauslogiikka
+      if ((S.state.money || 0) < minJobCost(o)) { o.blueprint = false; o.item = S.pick(items); o.wish = null; }
+    }
     // Rahalukko: jos uuden työn materiaaleihin ei ole varaa, tilauksesta tulee korjaus (ei kuluja)
-    if (!o.repair && (S.state.money || 0) < minJobCost(o)) {
+    if (!o.repair && !o.blueprint && (S.state.money || 0) < minJobCost(o)) {
       o.repair = true;
       if (!o.material) o.material = mats.length ? S.pick(mats).id : 'iron';
     }
@@ -377,6 +504,23 @@
     return c * umin;
   }
 
+  // Piirustustilauksen esine: tuntematon esine, jonka resepti on lähes maineen ulottuvilla.
+  // Painotus: source 'blueprint' ×4, asiakastyypin oma esine ×2.
+  // Ensisijaisesti asiakastyypin omat esineet; muut vain jos omia ei ole, ja silloin vain tyypille sopivista ryhmistä.
+  const BP_GROUPS = { villager: ['arki', 'koriste'], farmer: ['arki', 'koriste'], merchant: ['arki', 'koriste', 'ase'] };
+  function pickBlueprint(type, rep) {
+    const ITEMS = D().ITEMS || {};
+    const own = Array.isArray(type.items) ? type.items : [];
+    const cands = recipeList().filter((r) => r.kind === 'item' && ITEMS[r.id] && !knows(r.id) && r.minRep <= rep + 10);
+    let pool = cands.filter((r) => own.indexOf(r.id) >= 0);
+    if (!pool.length) {
+      const groups = BP_GROUPS[type.id];   // vartija, ritari, aatelinen (ja tuntemattomat): kaikki ryhmät
+      pool = groups ? cands.filter((r) => groups.indexOf(r.group) >= 0) : cands;
+    }
+    if (!pool.length) return null;
+    return weightedPick(pool, pool.map((r) => (r.source === 'blueprint' ? 4 : 1))).id;
+  }
+
   function orderSpeech(o) {
     const it = itemObj(o.item);
     const vars = orderVars(o);
@@ -393,7 +537,8 @@
     } else {
       const ob = D().LINES && D().LINES.orderBy;
       const byType = ob && Array.isArray(ob[o.customer.typeId]) ? ob[o.customer.typeId].filter((s) => typeof s === 'string' && s) : [];
-      const s = byType.length ? S.pick(byType) : L('order', ['Tarvitsisin {item}.']);
+      let s = byType.length ? S.pick(byType) : L('order', ['Tarvitsisin {item}.']);
+      if (o.blueprint) s = L('blueprint', ['Toin mukanani piirustuksen. Osaisitteko takoa {item}?', 'Katsokaa tätä piirustusta: tarvitsisin {item}.']);
       parts.push(fmt(s, vars));
       if (o.material) parts.push(fmt(L('orderMat', ['Sen pitää olla {material}.']), vars));
     }
@@ -468,6 +613,8 @@
   // Kaupan kulku
   // ------------------------------------------------------------------
   function spawnCustomer() {
+    const st = S.state;
+    if (st.merchant && st.merchant.due === st.day && st.merchant.day !== st.day && spawnMerchant()) return;
     const o = genOrder();
     sh.order = o;
     S.shop.current = o;
@@ -615,6 +762,24 @@
     if (d) addRep(d, 'laatu');
     if (o.wish && wsc >= 0.6) addRep(1, 'toive');
 
+    // Piirustus: onnistunut työ opettaa reseptin
+    if (o.blueprint) {
+      sh.hag.bpLearned = false;
+      if (q >= 60 && learn(o.item)) {
+        sh.hag.bpLearned = true;
+        say(fmt(L('learned', ['Pidä piirustus, en tarvitse sitä enää. Nyt osaat takoa: {item}.']), Object.assign({}, vars, { item: it.name })), true);
+        sh.learnLine = learnedLine(it.name);
+        sh.learnT = LEARN_SHOW;
+        sfx('upgrade');
+        S.shake(2);
+        if (S.fx) {
+          S.fx.burst(S.W / 2, 312, 30, { color: COL.gold, life: 1.1, gravity: 90 });
+          S.fx.burst(S.W / 2, 312, 14, { color: '#fff2b0', life: 0.7, gravity: 60 });
+        }
+        safeSave();
+      }
+    }
+
     sh.phase = 'deliver';
     sh.itemT = 0;
     sh.landed = false;
@@ -737,6 +902,132 @@
   }
 
   // ------------------------------------------------------------------
+  // Kiertelevä kauppias (päivän ensimmäinen vierailija satunnaisina päivinä)
+  // ------------------------------------------------------------------
+  const MERCHANT_FROM_DAY = 3, MERCHANT_CHANCE = 0.35, MERCHANT_DISCOUNT = 0.25, MERCHANT_MAX = 4;
+  const MERCHANT_CLOCK = 0.15;   // pelikello etenee vierailun aikana vain murto-osalla
+  const MERCHANT_NAMES = ['Ambrosius', 'Kaspar', 'Benedikt', 'Lauri Kulkuri', 'Jaakko Matkamies', 'Hannu Laukku', 'Fredrik'];
+  const MERCHANT_TYPE = {
+    id: 'traveler', name: 'Kiertelevä kauppias', minRep: 0, items: [], budget: 1, patience: 1,
+    toughness: 0.5, wishChance: 0, matChance: 0, repairChance: 0, names: MERCHANT_NAMES, style: 'traveler',
+  };
+
+  function shuffled(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+  // 2-3 tuntematonta 'merchant'-reseptiä (+ ehkä yksi 'shop'-resepti alennuksella)
+  function merchantOffers() {
+    const rep = (S.state && S.state.rep) || 0;
+    const unknown = recipeList().filter((r) => !knows(r.id));
+    const merch = unknown.filter((r) => r.source === 'merchant');
+    const mk = (r, discount) => Object.assign({}, r, {
+      cost: discount ? Math.max(1, Math.round(r.price * (1 - MERCHANT_DISCOUNT))) : r.price, discount, bought: false,
+    });
+    // 1) maineella ostettavat kauppiaan reseptit (enintään 2)
+    const offers = shuffled(merch.filter((r) => r.minRep <= rep)).slice(0, 2).map((r) => mk(r, false));
+    // 2) alennettu kauppaan kuuluva resepti, vain jos maine riittää
+    const shopBuy = unknown.filter((r) => r.source === 'shop' && r.minRep <= rep);
+    if (shopBuy.length && (offers.length < 2 || Math.random() < 0.6)) offers.push(mk(S.pick(shopBuy), true));
+    // ei mitään ostettavaa -> kauppias ei tule (rollMerchant / spawnMerchant)
+    if (!offers.length) return [];
+    // 3) lukitut houkuttimet: 1-2 kpl, mieluiten lähellä (minRep <= rep + 15)
+    const maxLocked = offers.length >= 2 ? 1 : 2;
+    const locked = merch.filter((r) => r.minRep > rep);
+    const near = shuffled(locked.filter((r) => r.minRep <= rep + 15));
+    const far = locked.filter((r) => r.minRep > rep + 15).sort((a, b) => a.minRep - b.minRep);
+    let nl = 0;
+    for (const r of near) { if (nl >= maxLocked || offers.length >= MERCHANT_MAX) break; offers.push(mk(r, false)); nl++; }
+    // kaukaisia (halvin maine ensin) vain jos tarjouksia on muuten alle kaksi
+    if (offers.length < 2 && far.length) offers.push(mk(far[0], false));
+    return offers.slice(0, MERCHANT_MAX);
+  }
+  // arvonta kerran päivässä, päivän alussa ennen ensimmäistä asiakasta
+  function rollMerchant() {
+    const st = S.state;
+    const m = st && st.merchant;
+    if (!m || m.checked === st.day) return;
+    m.checked = st.day;
+    if (st.day < MERCHANT_FROM_DAY || m.day === st.day || m.day === st.day - 1) return;
+    if ((st.today.visitors || 0) > 0 || st.clock >= CLOSE_NEW) return;
+    if (Math.random() >= MERCHANT_CHANCE) return;
+    if (!merchantOffers().length) return;
+    m.due = st.day;
+  }
+  function spawnMerchant() {
+    const st = S.state;
+    st.merchant.due = 0;
+    const offers = merchantOffers();
+    if (!offers.length) return false;
+    st.merchant.day = st.day;
+    let look = null;
+    if (hasSpr('makeLook')) {
+      look = safe(() => S.spr.makeLook('traveler'), null);
+      if (!look || look.style !== 'traveler') look = safe(() => S.spr.makeLook('merchant'), null);
+    }
+    const customer = { typeId: 'traveler', type: MERCHANT_TYPE, name: S.pick(MERCHANT_NAMES), look, patience: 1, mood: 'happy', warned: false };
+    sh.order = { id: ++sh.seq, merchant: true, customer, offers, item: null, material: null, wish: null, repair: false };
+    S.shop.current = null;
+    sh.phase = 'enter';
+    sh.walkT = 0;
+    sh.cx = DOOR_X;
+    sh.speech = null;
+    sh.hag = null;
+    sh.paid = null;
+    sh.orderReady = false;
+    sh.mSel = 0;
+    sfx('bell');
+    safeSave();
+    return true;
+  }
+  function merchantSpeech(o) {
+    const v = { name: o.customer.name };
+    const g = fmt(L('merchantGreet', ['Tervehdys, seppä! Olen kulkenut halki valtakunnan, ja tieni toi pajallenne.']), v);
+    const p = fmt(L('merchantPitch', ['Repussani on harvinaisia reseptejä, joita ei kylän markkinoilta löydä. Katsokaa vain!']), v);
+    return [g + ' ' + p];
+  }
+  function buyFromMerchant(of, bx, by) {
+    const st = S.state;
+    const o = sh.order;
+    if (!o || !o.merchant || !of || of.bought || knows(of.id)) return;
+    if ((st.rep || 0) < of.minRep) { sfx('error'); return; }
+    if ((st.money || 0) < of.cost) {
+      sfx('error');
+      o.customer.mood = 'neutral';
+      say(fmt(L('merchantNoMoney', ['Kukkaronne taitaa olla tänään liian kevyt. Ehkä ensi kerralla.']), { name: o.customer.name, price: money(of.cost), item: of.name }));
+      return;
+    }
+    st.money -= of.cost;
+    st.today.recipes = (st.today.recipes || 0) + of.cost;
+    learn(of.id);
+    of.bought = true;
+    o.customer.mood = 'happy';
+    say(S.pick(['Viisas valinta, mestari!', 'Hyvä kauppa! Tästä on teille iloa pitkään.', 'Kas niin. Pitäkää se hyvässä tallessa.']));
+    sfx('coin');
+    sfx('upgrade');
+    S.shake(2);
+    if (S.fx) {
+      S.fx.burst(bx, by, 24, { color: COL.gold, life: 0.9, gravity: 120 });
+      S.fx.burst(bx, by, 10, { color: '#fff2b0', life: 0.5, gravity: 80 });
+    }
+    S.floatText('-' + money(of.cost), bx, by - 12, COL.red);
+    sh.learnLine = learnedLine(of.name);
+    sh.learnT = LEARN_SHOW;
+    safeSave();
+  }
+  function merchantBye() {
+    const o = sh.order;
+    if (!o || !o.merchant || sh.phase !== 'mshop') return;
+    o.customer.mood = 'happy';
+    say(fmt(L('merchantBye', ['Hyvästi, seppä! Tiet kutsuvat taas. Ehkä kohtaamme vielä.']), { name: o.customer.name }));
+    toFarewell(null);
+  }
+
+  // ------------------------------------------------------------------
   // Ticker: kello ja kärsivällisyys
   // ------------------------------------------------------------------
   // Takomisen aikainen kulumisnopeus (patience / s). Aika hyväksymisestä nollaan:
@@ -773,6 +1064,7 @@
 
     let mult = 1;
     if (sc === 'shop' && sh.phase === 'gap' && st.clock >= CLOSE_NEW) mult = 8;
+    if (sc === 'shop' && sh.order && sh.order.merchant) mult = MERCHANT_CLOCK;
     // Takoessa 1 pelimin / 2 s: päivään mahtuu n. 5-8 asiakasta (naulat ~66, miekka ~120 pelimin/asiakas).
     const rate = sc === 'forge' ? FORGE_CLOCK_RATE : 1 / 0.7;
     st.clock = Math.min(1439, st.clock + dt * rate * mult);
@@ -977,6 +1269,7 @@
           sh.banner = 3.2;
           sh.bannerLine = L('dayStart', ['Ahjo on sytytetty. Uusi päivä alkaa.']);
         }
+        safe(() => rollMerchant());
       }
     },
     exit() { sh.menu = false; },
@@ -985,6 +1278,7 @@
       if (S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
       if (sh.menu) return;
       if (sh.banner > 0) sh.banner -= dt;
+      if (sh.learnT > 0) sh.learnT -= dt;
 
       const sp = sh.speech;
       if (sp && sp.n < sp.total) {
@@ -1006,12 +1300,18 @@
           sh.cx = walkPos().x;
           if (sh.walkT >= ENTER_A + ENTER_B) {
             sh.cx = CX;
-            sh.phase = 'order';
             sh.orderReady = false;
-            say(orderSpeech(sh.order));
+            if (sh.order && sh.order.merchant) {
+              sh.phase = 'mshop';
+              say(merchantSpeech(sh.order));
+            } else {
+              sh.phase = 'order';
+              say(orderSpeech(sh.order));
+            }
           }
           break;
         }
+        case 'mshop': break;
         case 'order': {
           if (speechDone() && !sh.skipFrame) sh.orderReady = true;
           if (sh.order && sh.order.customer.patience <= 0) customerStorms();
@@ -1092,7 +1392,10 @@
         drawItem(ctx, o.item, h.mat, ITEM_X, iy + dy + wob, { scale: 2, quality: h.q, damaged: false });
       }
 
-      if (c && ['order', 'deliver', 'haggle', 'farewell'].indexOf(sh.phase) >= 0) drawBubble(ctx);
+      if (c && ['order', 'deliver', 'haggle', 'farewell', 'mshop'].indexOf(sh.phase) >= 0) drawBubble(ctx);
+
+      if (sh.phase === 'mshop' && o && o.merchant) drawMerchant(ctx, o, interactive);
+      else if (sh.learnT > 0) drawLearnToast(ctx, S.W / 2 - 160, 290, 320, 44);
 
       if (sh.phase === 'order' && o) drawOrderCard(ctx, o, interactive);
       else if ((sh.phase === 'deliver' || sh.phase === 'haggle') && o && h) drawDealPanel(ctx, o, h, interactive);
@@ -1150,12 +1453,17 @@
     const it = itemObj(o.item);
     const m = matObj(o.material);
     S.panel(x, y, w, CARD_H, 'wood');
-    S.text(o.repair ? 'KORJAUS' : 'TILAUS', x + w / 2, y + 8, { align: 'center', color: COL.gold });
+    S.text(o.repair ? 'KORJAUS' : o.blueprint ? 'PIIRUSTUSTILAUS' : 'TILAUS', x + w / 2, y + 8, { align: 'center', color: COL.gold });
     // kuvalaatikko 76 px: korkein esine (kirves 36 px) mahtuu scale 2:lla eikä peitä otsikkoa
     S.rect(x + 10, y + 20, w - 20, 76, '#1e130b');
     S.rect(x + 10, y + 20, w - 20, 1, '#120a05');
-    const isc = itemH(o.item) * 2 <= 72 ? 2 : 1;
+    const isc = itemH(o.item) * 2 <= 72 && itemW(o.item) * 2 <= w - 24 ? 2 : 1;
     drawItem(ctx, o.item, o.material || 'iron', x + w / 2, y + 58, { scale: isc, quality: o.repair ? 45 : 90, damaged: !!o.repair });
+    if (o.blueprint) {
+      icon(ctx, 'scroll', x + 14, y + 24);
+      // oikea reuna kuvalaatikon reunaan: leveinkin 2x-kuva (rengaspanssari 80 px, x + 66..145) jää vasemmalle
+      S.text('Piirustus', x + w - 11, y + 24, { align: 'right', color: COL.gold });
+    }
     S.text(it.name, x + w / 2, y + 102, { align: 'center', color: COL.light, scale: 2 });
 
     const rx = x + 10, rw = w - 20;
@@ -1164,7 +1472,9 @@
     row('Asiakas:', o.customer.type.name || '', rx, ry, rw); ry += step;
     row('Metalli:', m ? m.name : 'Sepän valinta', rx, ry, rw, m ? COL.gold : COL.light); ry += step;
     row('Toive:', o.wish ? wishLabel(o.wish) : 'Ei erityistä', rx, ry, rw, o.wish ? COL.gold : COL.muted); ry += step;
-    row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw); ry += step;
+    if (o.blueprint) row('Työ:', 'Piirustus (laatu 60+)', rx, ry, rw, COL.gold);
+    else row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw);
+    ry += step;
     const r = estimateRange(o);
     row('Hinta-arvio:', r[0] + '-' + money(r[1]), rx, ry, rw, COL.gold);
 
@@ -1190,6 +1500,10 @@
     if (o.repair) row('Työ:', 'korjaus', rx, ry, rw);
     else if (o.material) row('Metalli:', h.wrongMat ? 'väärä!' : 'oikea', rx, ry, rw, h.wrongMat ? COL.red : COL.green);
     else { const m = matObj(h.mat); row('Metalli:', m ? m.name : '-', rx, ry, rw); }
+    if (o.blueprint) {
+      ry += 12;
+      row('Piirustus:', h.bpLearned ? 'resepti opittu!' : h.q >= 60 ? 'jo osattu' : 'ei opittu (alle 60)', rx, ry, rw, h.bpLearned ? COL.green : h.q >= 60 ? COL.muted : COL.red);
+    }
     return ry + 12;
   }
 
@@ -1263,6 +1577,120 @@
     S.text(pstr, sx + 24, y + 32, { scale: 3, color: paid > 0 ? COL.gold : COL.dim });
   }
 
+  // ------------------------------------------------------------------
+  // Reseptien piirtoapurit (kauppias + reseptikauppa)
+  // ------------------------------------------------------------------
+  function clipText(str, maxW) {
+    str = String(str || '');
+    if (tw(str) <= maxW) return str;
+    while (str.length > 1 && tw(str + '…') > maxW) str = str.slice(0, -1);
+    return str.trimEnd() + '…';
+  }
+  const THUMB_MAT = { ase: 'steel', varuste: 'steel', koriste: 'bronze' };
+  function drawRecipeThumb(ctx, r, x, y, w, h) {
+    S.rect(x, y, w, h, '#1e130b');
+    S.rect(x, y, w, 1, '#120a05');
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    if (r.kind === 'material') {
+      const m = matObj(r.id) || {};
+      // 3 harkkoa = 51 px (ei mahdu 44 px kuvaan), 2 harkkoa = 34 px
+      if (hasSpr('drawIngot')) safe(() => S.spr.drawIngot(ctx, r.id, x + w / 2, y + h / 2 + 8, 0, w >= 56 ? 3 : 2));
+      else S.rect(x + w / 2 - 10, y + h / 2 - 4, 20, 8, (Array.isArray(m.colors) && m.colors[2]) || '#9a9ca6');
+    } else {
+      const iw = itemW(r.id), ih = itemH(r.id);
+      let sc = 1;
+      if (iw * 2 <= w - 4 && ih * 2 <= h - 4) sc = 2;
+      else if (iw > w - 4 || ih > h - 4) sc = Math.min((w - 4) / iw, (h - 4) / ih);
+      const mat = (matObj(THUMB_MAT[r.group]) && knows(THUMB_MAT[r.group])) ? THUMB_MAT[r.group] : 'iron';
+      safe(() => drawItem(ctx, r.id, mat, x + w / 2, y + h / 2, { scale: sc, quality: 95 }));
+    }
+    ctx.restore();
+  }
+  function recipeTag(r) {
+    if (r.kind === 'material') return 'Seosresepti';
+    const it = (D().ITEMS || {})[r.id];
+    if (it && it.masterOf) return 'Mestariversio (' + lower(itemObj(it.masterOf).name) + ')';
+    return 'Uusi esine';
+  }
+  // vaiheet / seoksen lisätiedot yhdelle riville
+  function recipeInfo(r) {
+    if (r.kind === 'material') {
+      const m = matObj(r.id) || {};
+      const ex = Array.isArray(m.extraStages) && m.extraStages.length
+        ? 'Lisävaihe: ' + m.extraStages.map(stageName).join(' · ')
+        : 'Uusi metalli takomiseen';
+      return ex + (typeof m.cost === 'number' ? '. Harkko ' + money(m.cost) : '');
+    }
+    return stagesText(r.id);
+  }
+  function drawLearnToast(ctx, x, y, w, h) {
+    const a = clamp(Math.min(sh.learnT / 0.5, (LEARN_SHOW - sh.learnT) / 0.25), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    S.panel(x, y, w, h, 'dark');
+    icon(ctx, 'scroll', x + 10, y + h / 2 - 5);
+    const c = Math.floor(((S.time && S.time.t) || 0) * 4) % 2 === 0 ? COL.gold : '#fff2b0';
+    S.text(clipText(sh.learnLine, w - 40), x + w / 2 + 6, y + h / 2 - 9, { align: 'center', color: c });
+    S.text('Uusi työ voi tulla jo seuraavalta asiakkaalta.', x + w / 2 + 6, y + h / 2 + 3, { align: 'center', color: COL.muted });
+    ctx.restore();
+  }
+  function drawRecipeDetail(ctx, r, x, y, w, h) {
+    S.panel(x, y, w, h, 'dark');
+    if (!r) return;
+    S.text(r.name, x + 10, y + 8, { color: COL.gold });
+    S.text(recipeTag(r), x + w - 10, y + 8, { align: 'right', color: COL.muted });
+    const lines = wrapText(r.desc || '', w - 20).slice(0, 2);
+    for (let i = 0; i < lines.length; i++) S.text(lines[i], x + 10, y + 22 + i * 10, { color: COL.light });
+    S.text(clipText(recipeInfo(r), w - 20), x + 10, y + h - 16, { color: COL.dim });
+  }
+
+  function drawMerchant(ctx, o, interactive) {
+    const x = CARD_X, y = CARD_Y, w = CARD_W, hgt = 324;
+    const st = S.state;
+    S.panel(x, y, w, hgt, 'wood');
+    S.text('KAUPPIAAN TAVARAT', x + w / 2, y + 8, { align: 'center', color: COL.gold });
+    const en = interactive && speechDone() && !sh.skipFrame;
+    const offers = (o.offers || []).slice(0, MERCHANT_MAX);
+    const RH = 62;
+    if (sh.mSel >= offers.length) sh.mSel = 0;
+    for (let i = 0; i < offers.length; i++) {
+      const of = offers[i];
+      const ry = y + 22 + i * RH;
+      const known = of.bought || knows(of.id);
+      const locked = !known && (st.rep || 0) < of.minRep;
+      if (interactive && S.hover(x + 6, ry, w - 12, RH - 4)) sh.mSel = i;
+      S.rect(x + 6, ry, w - 12, RH - 4, sh.mSel === i ? 'rgba(255,200,120,0.14)' : 'rgba(20,10,4,0.45)');
+      drawRecipeThumb(ctx, of, x + 10, ry + 5, 44, 44);
+      const tx = x + 60;
+      S.text(clipText(of.name, w - 70), tx, ry + 4, { color: known ? COL.muted : COL.gold });
+      S.text(clipText(of.discount ? 'Alennus -25 %' : recipeTag(of), w - 70), tx, ry + 15, { color: of.discount ? COL.green : COL.muted });
+      if (known) {
+        S.text(of.bought ? 'Ostettu' : 'Osattu', tx, ry + 34, { color: COL.green });
+        continue;
+      }
+      S.text(money(of.cost), tx, ry + 29, { color: st.money >= of.cost ? COL.gold : COL.red });
+      if (of.discount) {
+        const ox = tx + tw(money(of.cost)) + 6, os = money(of.price);
+        S.text(os, ox, ry + 29, { color: COL.dim });
+        S.rect(ox - 1, ry + 32, tw(os) + 1, 1, COL.dim);
+      }
+      if (locked) S.text('Maine ' + of.minRep, tx, ry + 41, { color: COL.red });
+      const bx = x + w - 62, by = ry + 34;
+      const can = en && !locked;
+      if (S.button('mer_buy' + i, bx, by, 52, 18, 'Osta', { enabled: can, small: true, hotkey: 'Digit' + (i + 1) }) && can) buyFromMerchant(of, bx + 26, by);
+    }
+    if (!offers.length) S.text('Kaikki myyty!', x + w / 2, y + 40, { align: 'center', color: COL.muted });
+    if (interactive && S.button('mer_bye', x + 8, y + hgt - 30, w - 16, 22, 'Hyvästi', { enabled: en, hotkey: 'Enter' }) && en) merchantBye();
+
+    // valitun tarjouksen tiedot tiskillä (tai "Opit reseptin" -ilmoitus)
+    const dx = BUBBLE_X, dy = 272, dw = BUBBLE_W, dh = 70;
+    if (sh.learnT > 0) drawLearnToast(ctx, dx, dy + 13, dw, 44);
+    else if (offers[sh.mSel]) drawRecipeDetail(ctx, offers[sh.mSel], dx, dy, dw, dh);
+  }
+
   function drawBanner(ctx) {
     const a = clamp(Math.min(sh.banner / 0.5, (3.2 - sh.banner) / 0.3), 0, 1);
     ctx.save();
@@ -1313,7 +1741,7 @@
         const td = st.today;
         de.snap = {
           day: st.day, visitors: td.visitors || 0, served: td.served || 0,
-          earned: td.earned || 0, spent: td.spent || 0, repStart: td.repStart || 0, rep: st.rep,
+          earned: td.earned || 0, spent: td.spent || 0, recipes: td.recipes || 0, repStart: td.repStart || 0, rep: st.rep,
           log: td.log.slice(), line: L('dayEnd', ['Ahjo hiipuu ja paja hiljenee illaksi.']),
         };
         const t0 = tierOf(de.snap.repStart), t1 = tierOf(de.snap.rep);
@@ -1357,11 +1785,12 @@
 
       const rx = px + 30, rw = pw - 60;
       let ry = py + 50;
-      const net = s.earned - s.spent;
+      const net = s.earned - s.spent - (s.recipes || 0);
       const repD = s.rep - s.repStart;
       row('Asiakkaita', s.visitors + ' (palveltu ' + s.served + ')', rx, ry, rw); ry += 13;
       row('Tulot', '+' + money(Math.round(s.earned * k(0.2))), rx, ry, rw, COL.green); ry += 13;
       row('Materiaalikulut', '-' + money(Math.round(s.spent * k(0.5))), rx, ry, rw, COL.red); ry += 13;
+      if (s.recipes > 0) { row('Reseptit', '-' + money(Math.round(s.recipes * k(0.6))), rx, ry, rw, COL.red); ry += 13; }
       row('Tulos', (net >= 0 ? '+' : '-') + money(Math.abs(Math.round(net * k(0.8)))), rx, ry, rw, net >= 0 ? COL.gold : COL.red); ry += 13;
       const repShown = Math.round(s.repStart + repD * k(1.0));
       row('Maine', s.repStart + ' -> ' + repShown + '  (' + (repD >= 0 ? '+' : '') + repD + ')', rx, ry, rw, repD > 0 ? COL.green : repD < 0 ? COL.red : COL.light);
@@ -1393,11 +1822,15 @@
       if (s.log.length > 6) S.text('...ja ' + (s.log.length - 6) + ' aiempaa', rx, ry + 6 * 12, { color: COL.dim });
 
       const by = py + ph - 34;
-      if (S.button('de_tools', px + 30, by, 160, 24, 'Työkalut')) {
+      if (S.button('de_tools', px + 20, by, 120, 24, 'Työkalut')) {
         S.setScene('upgrades', { from: 'dayEnd' });
         return;
       }
-      if (S.button('de_next', px + pw - 190, by, 160, 24, 'Seuraava päivä', { hotkey: 'Enter' })) {
+      if (S.button('de_recipes', px + 150, by, 120, 24, 'Reseptit')) {
+        S.setScene('recipes', { from: 'dayEnd' });
+        return;
+      }
+      if (S.button('de_next', px + pw - 140, by, 120, 24, 'Seuraava päivä', { hotkey: 'Enter' })) {
         nextDay();
         return;
       }
@@ -1409,7 +1842,7 @@
     const st = S.state;
     st.day = (st.day || 1) + 1;
     st.clock = DAY_START;
-    st.today = { earned: 0, served: 0, repStart: st.rep, log: [], spent: 0, visitors: 0 };
+    st.today = { earned: 0, served: 0, repStart: st.rep, log: [], spent: 0, visitors: 0, recipes: 0 };
     de.snap = null;
     resetShop();
     safeSave();
@@ -1419,8 +1852,42 @@
   // ------------------------------------------------------------------
   // SCENE: upgrades
   // ------------------------------------------------------------------
-  const up = { from: 'dayEnd', t: 0 };
-  const TOOL_OF = { hammer: 'hammer', bellows: 'bellows', anvil: 'anvil', quench: 'bucket', grind: 'grindstone' };
+  const up = { from: 'dayEnd', t: 0, tab: 0 };
+  const TOOL_OF = {
+    hammer: 'hammer', bellows: 'bellows', anvil: 'anvil', quench: 'bucket', grind: 'grindstone',
+    tongs: 'tongs', coal: 'coal', oil: 'oil', molds: 'molds',
+  };
+  // välilehdet: Takominen (kädessä olevat työkalut) / Paja (ahjo ja altaat)
+  const UP_TABS = [
+    { label: 'Takominen', keys: ['hammer', 'anvil', 'tongs', 'molds', 'grind'] },
+    { label: 'Paja', keys: ['bellows', 'coal', 'quench', 'oil'] },
+  ];
+  const UP_PER_TAB = 5;
+  function upgradeTabKeys() {
+    const all = Object.keys(D().UPGRADES || {});
+    const tabs = UP_TABS.map((t) => t.keys.filter((k) => all.indexOf(k) >= 0));
+    // tuntemattomat avaimet lyhimpään välilehteen
+    for (const k of all) {
+      if (tabs.some((tk) => tk.indexOf(k) >= 0)) continue;
+      let best = 0;
+      for (let i = 1; i < tabs.length; i++) if (tabs[i].length < tabs[best].length) best = i;
+      tabs[best].push(k);
+    }
+    return tabs;
+  }
+  // tehon kuvaus nykyiselle ja seuraavalle tasolle
+  function upgradeEffect(key, cur, next) {
+    const pc = (v) => Math.round((typeof v === 'number' ? v : 1) * 100) + ' %';
+    const cv = cur ? cur.val : 1, nv = next ? next.val : null;
+    if (key === 'oil') {
+      const os = (v, lvl) => (!v || lvl === 0) ? 'Ei vielä' : 'Öljyikkuna ' + pc(v);
+      const curLvl = S.state.upgrades.oil || 0;
+      if (curLvl === 0) return next ? 'Ei vielä -> Öljy karkaisuun' : 'Ei vielä';
+      return next ? os(cv, curLvl) + ' -> ' + pc(nv) : os(cv, curLvl);
+    }
+    const label = key === 'coal' ? 'Hiipuminen ' : key === 'molds' ? 'Aloitusaukot ' : 'Teho ';
+    return next ? label + pc(cv) + ' -> ' + pc(nv) : label + pc(cv);
+  }
 
   function buyUpgrade(key, bx, by) {
     const st = S.state;
@@ -1462,56 +1929,199 @@
       S.text('Työkalut', S.W / 2, py + 9, { align: 'center', scale: 2, color: COL.gold });
 
       const U = D().UPGRADES || {};
-      const keys = Object.keys(U);
-      const rowH = 48;
-      for (let i = 0; i < keys.length && i < 5; i++) {
+      const tabs = upgradeTabKeys();
+      if (up.tab >= tabs.length) up.tab = 0;
+      // välilehdet (Digit1 / Digit2); merkki jos välilehdellä on varaa johonkin
+      const tabW = 130;
+      for (let ti2 = 0; ti2 < tabs.length; ti2++) {
+        const affordable = tabs[ti2].some((k) => {
+          const lv = U[k] && Array.isArray(U[k].levels) ? U[k].levels[(st.upgrades[k] || 0) + 1] : null;
+          return lv && st.money >= lv.cost;
+        });
+        const tx = S.W / 2 - (tabs.length * (tabW + 8) - 8) / 2 + ti2 * (tabW + 8);
+        const lab = (UP_TABS[ti2] ? UP_TABS[ti2].label : 'Muut') + (affordable ? ' *' : '');
+        if (S.button('up_tab' + ti2, tx, py + 28, tabW, 18, lab, { small: true, active: up.tab === ti2, hotkey: 'Digit' + (ti2 + 1) })) up.tab = ti2;
+      }
+      const keys = tabs[up.tab] || [];
+      const rowH = 44;
+      for (let i = 0; i < keys.length && i < UP_PER_TAB; i++) {
         const key = keys[i];
         const u = U[key] || {};
-        const levels = Array.isArray(u.levels) ? u.levels : [{ cost: 0, val: 1 }];
+        const levels = Array.isArray(u.levels) && u.levels.length ? u.levels : [{ cost: 0, val: 1 }];
         const lvl = clamp(st.upgrades[key] || 0, 0, levels.length - 1);
         const maxL = levels.length - 1;
         const next = levels[lvl + 1];
-        const ry = py + 34 + i * rowH;
+        const ry = py + 52 + i * rowH;
         const rx = px + 10;
         S.rect(rx, ry, pw - 20, rowH - 4, 'rgba(20,10,4,0.45)');
         S.rect(rx, ry + rowH - 5, pw - 20, 1, 'rgba(0,0,0,0.5)');
 
         // kuvake
-        S.rect(rx + 6, ry + 2, 44, 40, '#1e130b');
+        S.rect(rx + 6, ry + 2, 44, 36, '#1e130b');
         ctx.save();
         ctx.beginPath();
-        ctx.rect(rx + 6, ry + 2, 44, 40);
+        ctx.rect(rx + 6, ry + 2, 44, 36);
         ctx.clip();
-        if (hasSpr('drawTool')) safe(() => S.spr.drawTool(ctx, TOOL_OF[key] || key, rx + 28, ry + 22, { scale: 1 }));
-        else iconBig(ctx, 'hammer', rx + 19, ry + 13);
+        if (hasSpr('drawTool')) safe(() => S.spr.drawTool(ctx, TOOL_OF[key] || key, rx + 28, ry + 20, { scale: 1, level: lvl }));
+        else iconBig(ctx, 'hammer', rx + 19, ry + 11);
         ctx.restore();
 
+        // rivi 1: nimi (tason nimi) ... Taso; rivi 2: kuvaus koko leveydeltä;
+        // rivi 3: tasopallot + teho ... Hinta
+        const bx = px + pw - 96, by = ry + 6;
+        const cx2 = bx - 100;
         const uname = u.name || key;
-        S.text(uname, rx + 60, ry + 5, { color: COL.gold });
-        if (levels[lvl] && levels[lvl].name) S.text('(' + levels[lvl].name + ')', rx + 66 + tw(uname), ry + 5, { color: COL.muted });
-        S.text(u.desc || '', rx + 60, ry + 18, { color: COL.muted });
-        for (let d = 0; d < maxL; d++) drawDot(rx + 60 + d * 10, ry + 31, d < lvl);
-
-        const cx2 = rx + 330;
-        S.text('Taso ' + lvl + '/' + maxL, cx2, ry + 5, { color: COL.light });
-        if (next) {
-          S.text('Hinta: ' + money(next.cost), cx2, ry + 18, { color: st.money >= next.cost ? COL.gold : COL.red });
-          const a = Math.round((levels[lvl].val || 1) * 100), b = Math.round((next.val || 1) * 100);
-          S.text('Teho ' + a + ' % -> ' + b + ' %', cx2, ry + 31, { color: COL.muted });
-        } else {
-          S.text('Täysin päivitetty', cx2, ry + 18, { color: COL.green });
-          S.text('Teho ' + Math.round((levels[lvl].val || 1) * 100) + ' %', cx2, ry + 31, { color: COL.muted });
+        S.text(uname, rx + 60, ry + 4, { color: COL.gold });
+        if (levels[lvl] && levels[lvl].name) {
+          S.text(clipText('(' + levels[lvl].name + ')', cx2 - (rx + 66 + tw(uname)) - 8), rx + 66 + tw(uname), ry + 4, { color: COL.muted });
         }
-        const bx = px + pw - 110, by = ry + 11;
+        S.text(clipText(u.desc || '', bx - (rx + 60) - 8), rx + 60, ry + 16, { color: COL.muted });
+        for (let d = 0; d < maxL; d++) drawDot(rx + 60 + d * 10, ry + 28, d < lvl);
+        const ex = rx + 60 + maxL * 10 + 6;
+        S.text(clipText(upgradeEffect(key, levels[lvl], next), cx2 - ex - 8), ex, ry + 28, { color: COL.light });
+
+        S.text('Taso ' + lvl + '/' + maxL, cx2, ry + 4, { color: COL.light });
+        if (next) S.text('Hinta: ' + money(next.cost), cx2, ry + 28, { color: st.money >= next.cost ? COL.gold : COL.red });
+        else S.text('Täysi', cx2, ry + 28, { color: COL.green });
+
         const can = !!next && st.money >= next.cost;
         if (can && st.money - next.cost < LOW_MONEY) {
-          S.text('Jää vain ' + money(st.money - next.cost), bx + 45, by + 24, { align: 'center', color: COL.yellow });
+          S.text('Jää vain ' + money(st.money - next.cost), bx + 40, by + 23, { align: 'center', color: COL.yellow });
         }
-        if (S.button('up_' + key, bx, by, 90, 22, next ? 'Osta' : 'Täysi', { enabled: can }) && can) buyUpgrade(key, bx + 45, by);
+        if (S.button('up_' + key, bx, by, 80, 20, next ? 'Osta' : 'Täysi', { enabled: can }) && can) buyUpgrade(key, bx + 40, by);
       }
 
       if (S.button('up_back', S.W / 2 - 70, py + ph - 30, 140, 22, 'Takaisin', { hotkey: 'Escape' })) {
         S.setScene(up.from === 'dayEnd' ? 'dayEnd' : up.from, { back: true });
+        return;
+      }
+      S.hud(ctx);
+    },
+  };
+
+  // ------------------------------------------------------------------
+  // SCENE: recipes (Reseptikauppa, dayEnd-ruudusta)
+  // ------------------------------------------------------------------
+  const rc = { from: 'dayEnd', t: 0, tab: 0, page: 0, wheelT: -1 };
+  const RC_PER = 4, RC_RH = 54;
+
+  function recipeTabs() {
+    const shopR = recipeList().filter((r) => r.source === 'shop');
+    const tabs = GROUPS.map((g) => ({ id: g.id, label: g.label, list: [] }));
+    const mat = { id: MAT_GROUP.id, label: MAT_GROUP.label, list: [] };
+    for (const r of shopR) {
+      if (r.kind === 'material') { mat.list.push(r); continue; }
+      const t = tabs.find((x) => x.id === r.group) || tabs[0];
+      t.list.push(r);
+    }
+    if (mat.list.length) tabs.push(mat);
+    for (const t of tabs) t.list.sort((a, b) => (a.minRep - b.minRep) || (a.price - b.price));
+    return tabs;
+  }
+
+  function buyRecipe(r, bx, by) {
+    const st = S.state;
+    if (!r || knows(r.id)) return;
+    if ((st.rep || 0) < r.minRep || (st.money || 0) < r.price) { sfx('error'); return; }
+    st.money -= r.price;
+    st.today.recipes = (st.today.recipes || 0) + r.price;
+    if (de.snap) de.snap.recipes = (de.snap.recipes || 0) + r.price;   // dayEnd-yhteenveto ajan tasalle
+    learn(r.id);
+    sfx('coin');
+    sfx('upgrade');
+    S.shake(2);
+    if (S.fx) {
+      S.fx.burst(bx, by, 26, { color: COL.gold, life: 0.9, gravity: 140 });
+      S.fx.burst(bx, by, 10, { color: '#fff2b0', life: 0.5, gravity: 90 });
+    }
+    S.floatText('-' + money(r.price), bx, by - 14, COL.red);
+    queueFloat(learnedLine(r.name), S.W / 2, 60, COL.gold);
+    safeSave();
+  }
+
+  S.scenes.recipes = {
+    enter(p) {
+      p = p || {};
+      ensureState();
+      rc.from = p.from || 'dayEnd';
+      rc.t = 0;
+      rc.wheelT = -1;
+      rc.page = 0;
+    },
+    exit() {},
+    update(dt) { rc.t += dt; },
+    draw(ctx) {
+      const t = (S.time && S.time.t) || rc.t;
+      if (hasSpr('drawWorkshopBG')) S.spr.drawWorkshopBG(ctx, t, 'bench');
+      else drawBG(ctx, t);
+      dim(0.5);
+      const st = S.state;
+      const px = 30, py = 26, pw = 580, ph = 310;
+      S.panel(px, py, pw, ph, 'wood');
+      S.text('Reseptikauppa', S.W / 2, py + 9, { align: 'center', scale: 2, color: COL.gold });
+
+      const tabs = recipeTabs();
+      if (rc.tab >= tabs.length) rc.tab = 0;
+      const tabW = 96, gap = 6;
+      const tx0 = S.W / 2 - (tabs.length * (tabW + gap) - gap) / 2;
+      for (let i = 0; i < tabs.length; i++) {
+        const fresh = tabs[i].list.some((r) => !knows(r.id) && (st.rep || 0) >= r.minRep);
+        const lab = tabs[i].label + (fresh ? ' *' : '');
+        if (S.button('rc_tab' + i, tx0 + i * (tabW + gap), py + 28, tabW, 18, lab, { small: true, active: rc.tab === i, hotkey: 'Digit' + (i + 1) })) {
+          if (rc.tab !== i) rc.page = 0;
+          rc.tab = i;
+        }
+      }
+
+      const list = tabs[rc.tab] ? tabs[rc.tab].list : [];
+      const pages = Math.max(1, Math.ceil(list.length / RC_PER));
+      const wh = (S.input && S.input.wheel) || 0;
+      if (wh && rc.t - rc.wheelT > 0.25) {
+        rc.wheelT = rc.t;
+        rc.page += wh > 0 ? 1 : -1;
+      }
+      rc.page = clamp(rc.page, 0, pages - 1);
+
+      const rx = px + 10, rw = pw - 20;
+      if (!list.length) S.text('Ei reseptejä tässä ryhmässä.', S.W / 2, py + 120, { align: 'center', color: COL.dim });
+      for (let i = 0; i < RC_PER; i++) {
+        const r = list[rc.page * RC_PER + i];
+        if (!r) break;
+        const ry = py + 52 + i * RC_RH;
+        const known = knows(r.id);
+        const locked = !known && (st.rep || 0) < r.minRep;
+        S.rect(rx, ry, rw, RC_RH - 4, known ? 'rgba(20,30,10,0.35)' : 'rgba(20,10,4,0.45)');
+        S.rect(rx, ry + RC_RH - 5, rw, 1, 'rgba(0,0,0,0.5)');
+        drawRecipeThumb(ctx, r, rx + 6, ry + 3, 64, 44);
+
+        const tx = rx + 78, bx = px + pw - 110;
+        const textW = bx - tx - 10;
+        S.text(clipText(r.name, textW - 120), tx, ry + 4, { color: known ? COL.muted : COL.gold });
+        S.text(recipeTag(r), tx + textW, ry + 4, { align: 'right', color: COL.dim });
+        const dl = wrapText(r.desc || '', textW).slice(0, 2);
+        for (let k = 0; k < dl.length; k++) S.text(dl[k], tx, ry + 15 + k * 10, { color: COL.light });
+        S.text(clipText(recipeInfo(r), textW), tx, ry + 37, { color: COL.muted });
+
+        if (known) {
+          S.text('Resepti osattu', bx + 45, ry + 8, { align: 'center', color: COL.green });
+          S.button('rc_buy' + i, bx, ry + 24, 90, 20, 'Osattu', { enabled: false });
+          continue;
+        }
+        S.text(money(r.price), bx, ry + 4, { color: st.money >= r.price ? COL.gold : COL.red });
+        S.text('Maine ' + r.minRep, bx + 90, ry + 4, { align: 'right', color: locked ? COL.red : COL.dim });
+        if (locked) S.text('Lukittu', bx + 45, ry + 14, { align: 'center', color: COL.red });
+        const can = !locked && st.money >= r.price;
+        if (S.button('rc_buy' + i, bx, ry + 24, 90, 20, 'Osta', { enabled: can }) && can) buyRecipe(r, bx + 45, ry + 24);
+      }
+
+      const fy = py + ph - 30;
+      if (pages > 1) {
+        if (S.button('rc_prev', px + 20, fy, 30, 22, '<', { enabled: rc.page > 0, hotkey: 'ArrowLeft' }) && rc.page > 0) rc.page--;
+        S.text('Sivu ' + (rc.page + 1) + '/' + pages, px + 92, fy + 7, { align: 'center', color: COL.muted });
+        if (S.button('rc_next', px + 134, fy, 30, 22, '>', { enabled: rc.page < pages - 1, hotkey: 'ArrowRight' }) && rc.page < pages - 1) rc.page++;
+      }
+      if (S.button('rc_back', S.W / 2 - 70, fy, 140, 22, 'Takaisin', { hotkey: 'Escape' })) {
+        S.setScene(rc.from === 'dayEnd' ? 'dayEnd' : rc.from, { back: true });
         return;
       }
       S.hud(ctx);

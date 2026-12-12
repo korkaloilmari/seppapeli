@@ -31,6 +31,19 @@
     try { if (S.data && S.data.upgradeVal) return num(S.data.upgradeVal(key), 1) || 1; } catch (e) { /* oletus */ }
     return 1;
   }
+  // Öljyallas: taso luetaan suoraan (uv() palauttaa 1 myös tasolle 0, jonka val on 0).
+  function oilLevel() {
+    const u = st().upgrades;
+    const v = u && u.oil;
+    return typeof v === 'number' && isFinite(v) ? v : 0;
+  }
+  function oilWin() { return oilLevel() >= 1 ? Math.max(1, uv('oil')) : 1; }
+  const WARNED = {};
+  function warnOnce(k, msg) {
+    if (WARNED[k]) return;
+    WARNED[k] = 1;
+    try { if (typeof console !== 'undefined' && console.warn) console.warn(msg); } catch (e) { /* hiljaa */ }
+  }
   function burst(x, y, n, o) { try { if (S.fx && S.fx.burst) S.fx.burst(x, y, n, o || {}); } catch (e) { /* ei efektejä */ } }
   function spawn(o) { try { if (S.fx && S.fx.spawn) S.fx.spawn(o); } catch (e) { /* ei efektejä */ } }
   function shake(a) { if (S.shake) S.shake(a); }
@@ -246,7 +259,7 @@
       F.T.push(row);
     }
     F.tCount = Math.max(1, count);
-    F.edge = F.item.grind ? computeEdge(shape, W, H) : [];
+    F.edge = F.blade ? computeEdge(shape, W, H) : [];
   }
   function Tat(x, y) { return y >= 0 && y < F.GH && x >= 0 && x < F.GW && F.T[y][x]; }
   function inb(x, y) { return y >= 0 && y < F.GH && x >= 0 && x < F.GW; }
@@ -305,7 +318,7 @@
     if (minX < 0) return pts;
     let gx = minX;
     for (let x = minX; x <= maxX; x++) if (cols[x] > cols[gx]) gx = x;
-    if (F.itemId === 'axe') {
+    if (F.itemId === 'axe' || F.item.masterOf === 'axe') {
       const side = (maxX - gx) <= (gx - minX) ? 1 : -1;
       for (let y = 0; y < H; y++) {
         if (!has(gx, y)) continue;
@@ -364,7 +377,8 @@
     const s = clamp(F.stretch, 0, 1);
     const ideal = F.uIdeal;
     const mass = Math.max(3, Math.round(F.tCount * Math.pow(F.units / ideal, 0.6)));
-    const missF = lerp(0.40, 0.14, s), extraF = lerp(0.08, 0.02, s);
+    // taontamuotit: pienempi kerroin = vähemmän aukkoja (valmiimpi alku)
+    const missF = lerp(0.40, 0.14, s) * clamp(uv('molds'), 0.1, 1), extraF = lerp(0.08, 0.02, s);
     const G = emptyGrid();
     const comps = components();
     const total = comps.reduce((a, c) => a + c.length, 0) || 1;
@@ -537,8 +551,16 @@
     // palamisraja
     S.rect(G.sx - 3, gy(m.burn), G.sw + 6, 1, '#ff3a2a');
     // sammutuslämpö
+    // vaiheen oma merkki (esim. hitsauslämpö): opts.mark = luku tai {v, color}
+    const mk = opts.mark;
+    const mv = typeof mk === 'number' ? mk : mk && typeof mk.v === 'number' ? mk.v : null;
+    if (mv != null && isFinite(mv)) {
+      const mc = (mk && mk.color) || '#ffe08a';
+      S.rect(G.sx - 3, gy(mv), G.sw + 6, 1, mc);
+      S.rect(G.sx - 5, gy(mv) - 1, 2, 3, mc);
+    }
     if (opts.quench) {
-      const tol = 0.045 * uv('quench');
+      const tol = PH.quench && PH.quench.tols ? PH.quench.tols().tol : 0.045 * uv('quench');
       const qa = gy(m.quench.temp + tol), qb = gy(m.quench.temp - tol);
       S.rect(G.sx, qa, G.sw, Math.max(1, qb - qa), 'rgba(110,170,255,0.45)');
       S.rect(G.sx - 3, gy(m.quench.temp), G.sw + 6, 1, '#6eaaff');
@@ -593,7 +615,7 @@
       this.blocked = holding && F.bpos >= 1;
       F.air += (out - F.air) * Math.min(1, dt * 6);
       const bv = uv('bellows');
-      F.coal = clamp(F.coal + (F.air * 0.62 * bv - (0.07 * F.coal + 0.012)) * dt, 0.08, 1);
+      F.coal = clamp(F.coal + (F.air * 0.62 * bv - (0.07 * F.coal + 0.012) * uv('coal')) * dt, 0.08, 1);
       const p = F.mat.props;
       const kh = (0.42 / clamp(p.weight, 0.6, 1.6)) * Math.pow(1 / Math.max(1, F.units), 0.25) * F.mat.heatRate;
       F.h = clamp(F.h + (F.coal * 1.08 - F.h) * kh * dt, 0, 1);
@@ -611,7 +633,7 @@
       }
     },
     draw(mode, ph) {
-      drawGauge({ coal: true, quench: F.ph && F.ph.key === 'quench' });
+      drawGauge({ coal: true, quench: F.ph && F.ph.key === 'quench', mark: phaseMark() });
       // Tausta (drawWorkshopBG 'forge', opts glow/bellows) piirtää ahjon, hiilet ja palkeet.
       const FC = stn('forge'), C = FC.coals, B = FC.bellows;
       const cx = C.x + C.w / 2, base = C.y + 5;
@@ -649,7 +671,8 @@
       } else {
         label('Kuumennuksia: ' + F.reheats, 112, '#9a8a70');
         const q = F.ph && F.ph.key === 'quench';
-        const tip = q ? 'Kuumenna hieman sinisen merkin yli ja palaa.' : 'Kuumenna takomisikkunaan ja palaa alasimelle.';
+        const own = F.ph && typeof F.ph.reheatTip === 'string' ? F.ph.reheatTip : '';
+        const tip = own || (q ? 'Kuumenna hieman sinisen merkin yli ja palaa.' : 'Kuumenna takomisikkunaan ja palaa alasimelle.');
         S.wrap(tip, 142).forEach((l, i) => txt(l, 480, 130 + i * 10, { color: '#e8dcc8' }));
         if (btn('f_back', 480, 270, 142, 22, q ? 'Takaisin (R)' : 'Alasimelle (R)')) exitReheat();
       }
@@ -657,14 +680,20 @@
   };
 
   function enterReheat(auto) {
-    if (F.reheat) return;
+    if (F.reheat || F.mode !== 'phase' || F.finished) return;
     F.reheat = true;
     if (!auto) F.reheats++;
     Forge.reset();
     sfx('whoosh');
     loop('fire', true);
     F.lock = 0.15;
-    if (F.ph && F.ph.onReheat) F.ph.onReheat();
+    if (F.ph && F.ph.onReheat) runPh(F.ph, 'onReheat');
+  }
+  // Vaiheen oma lämpömerkki mittariin: def.reheatMark = luku | {v,color} | funktio -> jompikumpi
+  function phaseMark() {
+    const d = F.ph;
+    if (!d || d.reheatMark == null) return null;
+    try { return typeof d.reheatMark === 'function' ? d.reheatMark() : d.reheatMark; } catch (e) { return null; }
   }
   function exitReheat() {
     if (!F.reheat) return;
@@ -683,14 +712,23 @@
     ['Sitkeys', 'toughness', '#9fe07a', 1],
     ['Kauneus', 'beauty', '#ffd27a', 1],
   ];
+  const MAT_HELP = ['Valitse metalli ja harkkojen määrä. Enemmän harkkoja = painavampi ja kestävämpi esine, mutta enemmän ylimääräistä massaa muotoiltavaksi.',
+    ': metalli | Nuolet tai -/+: harkot | Enter: aloita | Esc: luovu työstä'];
   PH.material = {
     key: 'material', label: 'Materiaali', station: 'bench',
-    help: ['Valitse metalli ja harkkojen määrä. Enemmän harkkoja = painavampi ja kestävämpi esine, mutta enemmän ylimääräistä massaa muotoiltavaksi.',
-      '1-4: metalli | Nuolet tai -/+: harkot | Enter: aloita | Esc: luovu työstä'],
+    help: [MAT_HELP[0], '1-4' + MAT_HELP[1]],
     enter() {
       const mats = MATS();
-      this.list = Object.keys(mats).map((k) => mats[k]).filter(Boolean);
+      // seokset (recipe != null) vain jos resepti on opittu; tilattu metalli näytetään aina
+      const known = (m, k) => {
+        if (k === F.reqMat) return true;
+        try { if (S.data && typeof S.data.knows === 'function') return !!S.data.knows(k); } catch (e) { /* oletus */ }
+        return !m.recipe;
+      };
+      this.list = Object.keys(mats).filter((k) => mats[k] && known(mats[k], k)).map((k) => (mats[k].id ? mats[k] : Object.assign({ id: k }, mats[k])));
       if (!this.list.length) this.list = [normMat({})];
+      const nk = Math.min(9, this.list.length);
+      this.help = [MAT_HELP[0], (nk > 1 ? '1-' + nk : '1') + MAT_HELP[1]];
       let idx = this.list.findIndex((m) => m.id === F.reqMat && !this.locked(m));
       if (idx < 0) idx = this.list.findIndex((m) => !this.locked(m));
       if (idx < 0) idx = 0;
@@ -729,6 +767,7 @@
       F.cost = cost;
       sfx('coin');
       this.applySel();
+      rechain();
       nextPhase();
     },
     update() {
@@ -747,18 +786,21 @@
       for (let i = 0; i < this.list.length; i++) {
         const m = this.list[i], nm = normMat(m), r = this.cardRect(i);
         const lock = this.locked(m), sel = i === this.sel;
+        // 5-6 metallia (opitut seokset) -> kolme riviä matalampia kortteja
+        const cp = r.h < 100;
+        const L = cp ? { name: 5, ingot: 20, cost: 22, st0: 32, sdy: 9, win: 70 } : { name: 8, ingot: 24, cost: 28, st0: 41, sdy: 11, win: 86 };
         S.panel(r.x, r.y, r.w, r.h, sel ? 'paper' : 'wood');
         const tc = sel ? '#2a1a10' : '#f4e9d8', sh = !sel, sub = sel ? '#6a4424' : '#e8c890';
-        txt((i + 1) + '. ' + nm.name, r.x + 9, r.y + 8, { color: tc, scale: 2, shadow: sh });
-        if (!sprIngot(r.x + r.w - 30, r.y + 24, nm.id, 0, 1)) drawIngotBlock(r.x + r.w - 30, r.y + 24, 30, 10, nm.id, 0);
-        txt(fm(nm.cost) + ' / harkko', r.x + 9, r.y + 28, { color: sub, shadow: sh });
+        txt((i + 1) + '. ' + nm.name, r.x + 9, r.y + L.name, { color: tc, scale: 2, shadow: sh });
+        if (!sprIngot(r.x + r.w - 30, r.y + L.ingot, nm.id, 0, 1)) drawIngotBlock(r.x + r.w - 30, r.y + L.ingot, 30, 10, nm.id, 0);
+        txt(fm(nm.cost) + ' / harkko', r.x + 9, r.y + L.cost, { color: sub, shadow: sh });
         STAT_ROWS.forEach((row, k) => {
-          const yy = r.y + 41 + k * 11;
+          const yy = r.y + L.st0 + k * L.sdy;
           txt(row[0], r.x + 9, yy, { color: tc, shadow: sh });
           S.bar(r.x + 62, yy + 1, r.w - 74, 5, nm.props[row[1]] / row[3], row[2], sel ? '#c8b496' : '#1a1110');
         });
         // takomisikkuna lämpöasteikolla
-        const yy = r.y + 86, bx = r.x + 62, bw = r.w - 74;
+        const yy = r.y + L.win, bx = r.x + 62, bw = r.w - 74;
         txt('Ikkuna', r.x + 9, yy, { color: tc, shadow: sh });
         for (let k = 0; k < bw; k += 2) S.rect(bx + k, yy + 1, 2, 5, heatCol(k / bw));
         const wx0 = bx + nm.heat.lo * bw, wx1 = bx + nm.heat.hi * bw;
@@ -768,7 +810,10 @@
           const dsc = m.desc ? S.wrap(m.desc, r.w - 18)[0] : '';
           txt(dsc, r.x + 9, r.y + 100, { color: sel ? '#6a4424' : '#b8a080', shadow: sh });
         }
-        if (F.reqMat && m.id === F.reqMat) txt('TILATTU', r.x + r.w - 9, r.y + r.h - 14, { align: 'right', color: sel ? '#2a7a2a' : '#9fe07a', shadow: sh });
+        if (F.reqMat && m.id === F.reqMat) {
+          if (cp) txt('TILATTU', r.x + r.w - 50, r.y + L.cost, { align: 'right', color: sel ? '#2a7a2a' : '#9fe07a', shadow: sh });
+          else txt('TILATTU', r.x + r.w - 9, r.y + r.h - 14, { align: 'right', color: sel ? '#2a7a2a' : '#9fe07a', shadow: sh });
+        }
         if (lock) {
           S.rect(r.x + 3, r.y + 3, r.w - 6, r.h - 6, 'rgba(10,6,4,0.74)');
           txt('Lukittu', r.x + r.w / 2, r.y + r.h / 2 - 14, { align: 'center', scale: 2, color: '#c8b08a' });
@@ -780,9 +825,10 @@
       const ox = 420, oy = 40;
       S.panel(ox, oy, 212, 120, 'paper');
       const dk = { color: '#2a1a10', shadow: false };
-      txt(F.repair ? 'KORJAUS' : 'TILAUS', ox + 10, oy + 9, { color: '#7a4a24', shadow: false });
+      if (F.order.blueprint && !F.repair) txt('Asiakkaan piirustus', ox + 10, oy + 9, { color: '#1a5a8a', shadow: false });
+      else txt(F.repair ? 'KORJAUS' : 'TILAUS', ox + 10, oy + 9, { color: '#7a4a24', shadow: false });
       const cn = F.order.customer && F.order.customer.name;
-      if (cn) txt(cn, ox + 202, oy + 9, { align: 'right', color: '#7a4a24', shadow: false });
+      if (cn && !(F.order.blueprint && !F.repair && S.textWidth(String(cn)) > 72)) txt(cn, ox + 202, oy + 9, { align: 'right', color: '#7a4a24', shadow: false });
       txt(F.item.name || F.itemId, ox + 10, oy + 21, Object.assign({ scale: 2 }, dk));
       drawItemSafe(null, ox + 172, oy + 42, { scale: 1 });
       const req = F.reqMat ? normMat(MATS()[F.reqMat]).name : 'vapaa valinta';
@@ -881,6 +927,7 @@
   // =====================================================================
   const HAREA = { x: 52, y: 40, w: 412, h: 260 };
   const R0 = 34, RIN = 7;
+  const DEFAULT_STRETCH = 0.6; // venytys jos ketjussa ei ole vasarointia
   PH.hammer = {
     key: 'hammer', label: 'Vasarointi', station: 'anvil',
     help: ['Lyö kohdemerkkiä kun kutistuva rengas osuu sisäympyrään. Hyvät lyönnit tiivistävät ja venyttävät. Kylmä metalli ei veny ja halkeilee: vie se ajoissa ahjoon (R).',
@@ -942,8 +989,8 @@
     },
     onReheat() { this.target = null; this.gap = 0.7; },
     update(dt) {
-      F.h = Math.max(0, F.h - F.mat.cool * 0.5 * dt);
-      this.vis += (F.stretch - this.vis) * Math.min(1, dt * 8);
+      F.h = Math.max(0, F.h - F.mat.cool * 0.5 * dt / uv('tongs'));
+      this.vis +=(F.stretch - this.vis) * Math.min(1, dt * 8);
       for (const d of this.dents) d.t += dt;
       this.dents = this.dents.filter((d) => d.t < 0.6);
       this.lastT += dt;
@@ -1157,7 +1204,11 @@
     help: ['Siirrä metalli pohjakuvion (vaalea ääriviiva) päälle. Pisteet = paksu kohta. Esikatselu näyttää mihin metalli liikkuu: vihreä kuvioon, oranssi ohi, punainen aukko.',
       '1-4: työkalu | Rulla, oikea nappi tai Q/E: penan suunta | R: ahjoon | Enter: valmis | Esc: luovu'],
     enter() {
-      if (!F.grid) F.grid = F.repair ? makeRepairGrid() : makeBlob();
+      if (!F.grid) {
+        // ilman vasarointivaihetta (esim. sormus) möhkäle tehdään oletusvenytyksellä
+        if (!F.repair && F.phases.indexOf('hammer') < 0) F.stretch = Math.max(F.stretch, DEFAULT_STRETCH);
+        F.grid = F.repair ? makeRepairGrid() : makeBlob();
+      }
       this.tools = ['flat', 'peen'];
       if (F.itemId === 'horseshoe') this.tools.push('horn');
       this.tools.push('cut');
@@ -1171,7 +1222,7 @@
     },
     onReheat() { this.hover = null; this.preview = null; },
     update(dt) {
-      F.h = Math.max(0, F.h - F.mat.cool * 0.45 * dt);
+      F.h = Math.max(0, F.h - F.mat.cool * 0.45 * dt / uv('tongs'));
       for (const f of this.flash) f.t += dt;
       this.flash = this.flash.filter((f) => f.t < 0.35);
       if (key('KeyR')) { enterReheat(); return; }
@@ -1315,13 +1366,20 @@
   // =====================================================================
   // 5. KARKAISU
   // =====================================================================
+  let lastMedium = 'water'; // muistetaan edellinen valinta (vesi/öljy)
+  const QUENCH_HELP = ['Odota kunnes hehku vastaa tavoitesävyä (sininen merkki mittarissa), upota pitämällä pohjassa ja nosta kun aika on vihreällä alueella.',
+    'Pidä hiiri tai välilyönti: upota | Päästä irti: nosta | R: kuumenna | Esc: luovu'];
+  const QUENCH_HELP_OIL = ['Valitse vesi tai öljy ennen upotusta. Öljy antaa leveämmän ikkunan ja vähemmän halkeamia, mutta kovuus jää pienemmäksi.',
+    '1/2: vesi/öljy | Pidä hiiri tai välilyönti: upota | Päästä irti: nosta | R: kuumenna | Esc: luovu'];
   PH.quench = {
     key: 'quench', label: 'Karkaisu', station: 'quench',
-    help: ['Odota kunnes hehku vastaa tavoitesävyä (sininen merkki mittarissa), upota pitämällä pohjassa ja nosta kun aika on vihreällä alueella.',
-      'Pidä hiiri tai välilyönti: upota | Päästä irti: nosta | R: kuumenna | Esc: luovu'],
+    help: QUENCH_HELP,
     enter() {
       this.state = 'wait'; this.tDip = 0; this.hPl = 0; this.dy = 0;
       this.sizT = 0; this.endT = -1; this.score = 0; this.notes = [];
+      this.oilLv = oilLevel();
+      this.medium = this.oilLv >= 1 && lastMedium === 'oil' ? 'oil' : 'water';
+      this.help = this.oilLv >= 1 ? QUENCH_HELP_OIL : QUENCH_HELP;
       if (F.h < F.mat.quench.temp + 0.03) {
         enterReheat(true);
         floatT('Kuumenna ensin', 330, 124, '#ffd27a');
@@ -1329,33 +1387,56 @@
     },
     tols() {
       const qv = uv('quench'), m = F.mat;
-      return { tol: 0.045 * qv, tolT: 0.3 * qv + 0.1 * m.quench.time };
+      const ov = this.medium === 'oil' ? oilWin() : 1;
+      return { tol: 0.045 * qv * ov, tolT: (0.3 * qv + 0.1 * m.quench.time) * ov };
+    },
+    setMedium(md) {
+      if (this.state !== 'wait' || this.oilLv < 1 || this.medium === md) return;
+      this.medium = md; lastMedium = md;
+      sfx('click');
     },
     update(dt) {
       const m = F.mat;
+      const oil = this.medium === 'oil';
       if (this.state === 'wait') {
-        F.h = Math.max(0.02, F.h - m.cool * 1.3 * dt);
+        F.h = Math.max(0.02, F.h - m.cool * 1.3 * dt / uv('tongs'));
         this.dy = Math.max(0, this.dy - dt * 4);
         if (key('KeyR')) { enterReheat(); return; }
+        if (this.oilLv >= 1) {
+          if (key('Digit1')) this.setMedium('water');
+          if (key('Digit2')) this.setMedium('oil');
+        }
         const inPlay = mouseIn(52, 40, 412, 260);
         if ((clicked() && inPlay) || key('Space')) {
           this.state = 'dip';
           this.hPl = F.h; this.tDip = 0; this.sizT = 0.6;
-          sfx('sizzle'); shake(2);
+          sfx('sizzle', oil ? { vol: 0.6, pitch: 0.7 } : undefined); shake(2);
           const Wq = stn('quench').water;
-          burst(Wq.x + Wq.w / 2, Wq.y - 2, 30, { colors: ['#e8eef2', '#c8d2da', '#ffffff'], speed: 90, angle: -Math.PI / 2, spread: 1.6, life: 0.9, gravity: -30, size: 2 });
+          if (oil) {
+            burst(Wq.x + Wq.w / 2, Wq.y - 2, 26, { colors: ['#3a3430', '#4e4640', '#2a2420'], speed: 60, angle: -Math.PI / 2, spread: 1.4, life: 1.1, gravity: -25, size: 2 });
+            if (F.h > 0.5) burst(Wq.x + Wq.w / 2, Wq.y - 2, 10, { colors: ['#ffb030', '#ff7a1a', '#ffd860'], speed: 70, angle: -Math.PI / 2, spread: 1.0, life: 0.4, gravity: -40, size: 2 });
+          } else burst(Wq.x + Wq.w / 2, Wq.y - 2, 30, { colors: ['#e8eef2', '#c8d2da', '#ffffff'], speed: 90, angle: -Math.PI / 2, spread: 1.6, life: 0.9, gravity: -30, size: 2 });
         }
       } else if (this.state === 'dip') {
         this.tDip += dt;
-        F.h = Math.max(0, F.h - F.h * 2.2 * dt);
+        F.h = Math.max(0, F.h - F.h * (oil ? 1.5 : 2.2) * dt);
         this.dy = Math.min(1, this.dy + dt * 6);
         this.sizT -= dt;
-        if (this.sizT <= 0 && F.h > 0.08) { this.sizT = 0.6; sfx('sizzle', { vol: clamp(F.h * 1.5, 0.2, 1) }); }
+        if (this.sizT <= 0 && F.h > 0.08) { this.sizT = 0.6; sfx('sizzle', { vol: clamp(F.h * (oil ? 0.9 : 1.5), 0.2, 1), pitch: oil ? 0.7 : 1 }); }
         const Wq = stn('quench').water, qx = Wq.x + Wq.w / 2;
-        if (Math.random() < dt * (10 + 60 * F.h)) {
-          spawn({ x: rnd(qx - 55, qx + 55), y: rnd(Wq.y - 10, Wq.y - 2), vx: rnd(-12, 12), vy: rnd(-45, -20), life: rnd(0.6, 1.2), color: Math.random() < 0.5 ? '#e8eef2' : '#c0ccd6', size: Math.random() < 0.5 ? 2 : 3, drag: 0.6 });
+        if (oil) {
+          // öljy savuaa höyryn sijaan; kuumana pintaan lehahtaa liekkejä
+          if (Math.random() < dt * (8 + 45 * F.h)) {
+            spawn({ x: rnd(qx - 55, qx + 55), y: rnd(Wq.y - 8, Wq.y - 2), vx: rnd(-8, 8), vy: rnd(-30, -12), life: rnd(1.0, 1.8), color: Math.random() < 0.5 ? '#3a3430' : '#57504a', size: Math.random() < 0.5 ? 2 : 3, drag: 0.4 });
+          }
+          if (F.h > 0.35 && Math.random() < dt * 30 * F.h) spawn({ x: rnd(qx - 40, qx + 40), y: Wq.y - 1, vx: rnd(-6, 6), vy: rnd(-40, -20), life: rnd(0.15, 0.35), color: SPARKS[Math.floor(Math.random() * SPARKS.length)], size: 2 });
+          if (Math.random() < dt * 8) spawn({ x: rnd(qx - 45, qx + 45), y: rnd(Wq.y + 4, Wq.y + 44), vx: 0, vy: rnd(-14, -6), life: 0.7, color: '#c8a050', size: 1 });
+        } else {
+          if (Math.random() < dt * (10 + 60 * F.h)) {
+            spawn({ x: rnd(qx - 55, qx + 55), y: rnd(Wq.y - 10, Wq.y - 2), vx: rnd(-12, 12), vy: rnd(-45, -20), life: rnd(0.6, 1.2), color: Math.random() < 0.5 ? '#e8eef2' : '#c0ccd6', size: Math.random() < 0.5 ? 2 : 3, drag: 0.6 });
+          }
+          if (Math.random() < dt * 20) spawn({ x: rnd(qx - 45, qx + 45), y: rnd(Wq.y + 4, Wq.y + 44), vx: 0, vy: rnd(-30, -15), life: 0.4, color: '#9ac8e8', size: 1 });
         }
-        if (Math.random() < dt * 20) spawn({ x: rnd(qx - 45, qx + 45), y: rnd(Wq.y + 4, Wq.y + 44), vx: 0, vy: rnd(-30, -15), life: 0.4, color: '#9ac8e8', size: 1 });
         const holding = !!S.input.down || !!(S.input.keys && S.input.keys.has('Space'));
         if (!holding || this.tDip > m.quench.time * 2.6 + 1) {
           this.state = 'out';
@@ -1365,7 +1446,7 @@
         }
       } else if (this.state === 'out') {
         this.dy = Math.max(0, this.dy - dt * 4);
-        F.h = Math.max(0, F.h - m.cool * dt);
+        F.h = Math.max(0, F.h - m.cool * dt / uv('tongs'));
         this.endT -= dt;
         if (this.endT <= 0) this.finish();
       }
@@ -1377,22 +1458,27 @@
       const tempS = 1 - clamp((Math.abs(dev) - tol) / 0.16, 0, 1);
       const timeS = 1 - clamp((Math.abs(devT) - tolT) / (0.8 + 0.3 * qtime), 0, 1);
       const notes = [];
+      const oil = this.medium === 'oil';
       let brittle = 0, soft = 0;
       if (dev > tol + 0.035) { brittle += (dev - tol) * 6; notes.push('Liian kuuma upotus'); }
       else if (dev < -(tol + 0.05)) { soft += (-dev - tol) * 5; notes.push('Liian kylmä upotus'); }
       if (devT > tolT + 0.25) { brittle += (devT - tolT) * 0.5; notes.push('Liian pitkä upotus'); }
       else if (devT < -(tolT + 0.2)) { soft += (-devT - tolT) * 0.6; notes.push('Liian lyhyt upotus'); }
+      if (oil) brittle *= 0.5; // öljy sammuttaa pehmeämmin: halkeamariski puolet
       const hard = m.hardenable;
       if (hard >= 0.3) {
         if (brittle > 0.15) addFlaw('Hauras karkaisu', 310, 130);
         else if (soft > 0.15) addFlaw('Pehmeä karkaisu', 310, 130);
       }
-      if (dev > tol + 0.12 && (F.crack > 0.35 || dev > 0.2)) { addFlaw('Sammutushalkeama', 310, 145); sfx('crack'); shake(4); }
+      const crackQ = oil ? (dev > tol + 0.22 && (F.crack > 0.7 || dev > 0.32)) : (dev > tol + 0.12 && (F.crack > 0.35 || dev > 0.2));
+      if (crackQ) { addFlaw('Sammutushalkeama', 310, 145); sfx('crack'); shake(4); }
       const score = 100 * (0.5 * tempS + 0.5 * timeS);
       F.hardMod = clamp(1 + hard * (0.12 * (score / 100) - soft * 0.6 + brittle * 0.3), 0.6, 1.25);
+      if (oil) F.hardMod *= 0.85; // öljyssä saavutettava kovuus jää pienemmäksi
       F.brittle = brittle; F.soft = soft;
+      F.quenchMedium = this.medium;
       if (!notes.length) notes.push('Täsmälleen oikein!');
-      notes.unshift('Upotus ' + this.tDip.toFixed(1) + ' s (tavoite ' + qtime.toFixed(1) + ' s)');
+      notes.unshift((oil ? 'Öljyssä ' : 'Upotus ') + this.tDip.toFixed(1) + ' s (tavoite ' + qtime.toFixed(1) + ' s)');
       this.score = score; this.notes = notes;
       floatT(notes[1], 310, 140, score >= 70 ? '#9fe07a' : '#ffb347');
     },
@@ -1406,6 +1492,12 @@
       // Allas on taustassa (drawWorkshopBG 'quench'); kappale lasketaan sen veteen ja
       // drawQuenchFront piirtää veden pinnan kappaleen päälle.
       const Wq = stn('quench').water, qx = Wq.x + Wq.w / 2;
+      const oil = this.medium === 'oil';
+      // öljy: tumma kellertävä neste saman altaan päälle (taustan vesi peittyy)
+      if (oil) {
+        S.rect(Wq.x, Wq.y, Wq.w, Wq.h, 'rgba(58,40,12,0.92)');
+        S.rect(Wq.x, Wq.y, Wq.w, 1, '#8a6a24');
+      }
       const iy = lerp(Wq.y - 58, Wq.y + 32, this.dy);
       const drawn = drawItemSafe(ctx, qx, iy, { scale: 2, heat: F.h });
       if (!drawn) drawIngotBlock(qx, iy + 6, 80, 10, F.matId, F.h);
@@ -1416,8 +1508,18 @@
         S.rect(tx + i, iy - 8 - i * 0.9, 3, 2, '#2a2420');
         S.rect(tx + 6 + i, iy - 4 - i * 0.9, 3, 2, '#3a3330');
       }
-      try { if (hasSpr('drawQuenchFront')) S.spr.drawQuenchFront(ctx || S.ctx, F.t); } catch (e) { /* ei etuvettä */ }
-      if (this.state === 'dip') for (let i = 0; i < 8; i++) S.rect(rnd(qx - 120, qx + 120), rnd(Wq.y + 4, Wq.y + 50), 2, 2, 'rgba(200,230,255,0.5)');
+      if (oil) {
+        // öljyn pinta kappaleen päälle: läpikuultamaton, hitaasti aaltoileva
+        S.rect(Wq.x, Wq.y + 2, Wq.w, Wq.h - 2, 'rgba(70,48,14,0.72)');
+        for (let i = 0; i < Wq.w; i += 3) {
+          const o = Math.round(Math.sin(F.t * 1.2 + i * 0.07) * 0.7);
+          S.rect(Wq.x + i, Wq.y + o, 3, 1, o < 0 ? '#5a4216' : '#b08a34');
+        }
+        if (this.state === 'dip') for (let i = 0; i < 5; i++) S.rect(rnd(qx - 110, qx + 110), rnd(Wq.y + 4, Wq.y + 50), 2, 2, 'rgba(220,180,90,0.45)');
+      } else {
+        try { if (hasSpr('drawQuenchFront')) S.spr.drawQuenchFront(ctx || S.ctx, F.t); } catch (e) { /* ei etuvettä */ }
+        if (this.state === 'dip') for (let i = 0; i < 8; i++) S.rect(rnd(qx - 120, qx + 120), rnd(Wq.y + 4, Wq.y + 50), 2, 2, 'rgba(200,230,255,0.5)');
+      }
 
       rightPanel('Karkaisu');
       label('Tavoite', 64); txt('Nyt', 556, 64, { color: '#c8b08a' });
@@ -1445,6 +1547,12 @@
       const hint = m.hardenable >= 0.7 ? 'Teräs: karkaisu ratkaisee kovuuden.' : m.hardenable >= 0.3 ? 'Karkaisu vaikuttaa kovuuteen.' : 'Tämä metalli ei juuri karkene.';
       S.wrap(hint, 142).forEach((l, i) => txt(l, 480, 160 + i * 10, { color: '#8a7a60' }));
       crackBar(196);
+      if (this.oilLv >= 1) {
+        label(oil ? 'Neste: öljy (pehmeämpi)' : 'Neste: vesi', 222, oil ? '#e0b060' : '#9ac8e8');
+        const en = this.state === 'wait';
+        if (btn('q_water', 480, 234, 70, 16, '1 Vesi', { small: true, active: !oil, enabled: en })) this.setMedium('water');
+        if (btn('q_oil', 552, 234, 70, 16, '2 Öljy', { small: true, active: oil, enabled: en })) this.setMedium('oil');
+      }
       if (this.state === 'wait' && btn('q_reheat', 480, 270, 142, 22, 'Kuumenna (R)')) enterReheat();
     },
   };
@@ -1458,6 +1566,11 @@
     help: ['Vedä terää kiveä vasten hiiri pohjassa tasaisella vauhdilla koko terän matkalta. Älä viivy yhdessä kohdassa: terä ylikuumenee ja pehmenee.',
       'Hiiri pohjassa + liike terän päällä: hio | Enter: valmis | Esc: luovu'],
     enter() {
+      // uudet hiottavat esineet: terä esineen edge-pisteistä tai johdettuna kuviosta
+      if (!Array.isArray(F.edge) || !F.edge.length) {
+        try { F.edge = computeEdge(F.shape, F.SW, F.SH); } catch (err) { F.edge = []; }
+      }
+      if (!F.grid) F.grid = F.T.map((r) => r.map((v) => (v ? 1 : 0))); // ketjussa ei muotoilua
       const e = F.edge.length ? F.edge : [{ x: F.gm, y: F.gm }];
       let minx = 1e9, maxx = -1, miny = 1e9, maxy = -1;
       for (const p of e) { minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x); miny = Math.min(miny, p.y); maxy = Math.max(maxy, p.y); }
@@ -1618,15 +1731,88 @@
   // =====================================================================
   // Vaiheiden kulku
   // =====================================================================
+  // ---- ketju: S.data.stagesFor (fallback: sama logiikka paikallisesti) ----
+  const OLD_CHAIN = ['material', 'heat', 'hammer', 'shape', 'quench'];
+  const REPAIR_BASE = ['heat', 'hammer', 'shape', 'quench'];
+  function localStages(matId, repair) {
+    const it = F.item || FALLBACK_ITEM;
+    let base;
+    if (Array.isArray(it.stages) && it.stages.length) base = ['material'].concat(it.stages.filter((k) => k !== 'material'));
+    else { base = OLD_CHAIN.slice(); if (it.grind) base.push('grind'); }
+    if (repair) return REPAIR_BASE.filter((k) => base.indexOf(k) >= 0);
+    const m = matId ? MATS()[matId] : null;
+    const ex = m && Array.isArray(m.extraStages) ? m.extraStages : [];
+    if (ex.length) {
+      const hi = base.indexOf('heat');
+      base.splice(hi >= 0 ? hi + 1 : Math.min(1, base.length), 0, ...ex);
+    }
+    return base;
+  }
+  function chainFor(matId, repair) {
+    let ch = null;
+    try {
+      if (S.data && typeof S.data.stagesFor === 'function') ch = S.data.stagesFor(F.itemId, matId || null, !!repair);
+    } catch (e) { warnOnce('stagesFor', 'forge: stagesFor kaatui, käytetään oletusketjua'); ch = null; }
+    if (!Array.isArray(ch) || !ch.length) ch = localStages(matId, repair);
+    const out = [];
+    for (const k of ch) {
+      if (typeof k !== 'string' || out.indexOf(k) >= 0) continue;
+      if (k === 'material' && repair) continue;
+      if (!PH[k]) { warnOnce('ph:' + k, 'forge: tuntematon vaihe "' + k + '" ohitetaan'); continue; }
+      out.push(k);
+    }
+    if (!repair && out.indexOf('material') < 0) out.unshift('material');
+    if (repair && !out.length) out.push('heat');
+    return out;
+  }
+  // kaikki ketjun pisteavaimet mukaan (null = ei vielä tehty); vanhat viisi aina
+  function ensureScoreKeys() {
+    for (const k of ['heat', 'hammer', 'shape', 'quench', 'grind']) if (!(k in F.scores)) F.scores[k] = null;
+    for (const k of F.phases) if (k !== 'material' && !(k in F.scores)) F.scores[k] = null;
+  }
+  // Materiaalivaiheen jälkeen: ketju valitulla materiaalilla (seosten extraStages) ja
+  // jatko oikeasta kohdasta.
+  function rechain() {
+    const cur = F.phases[F.phaseIdx] || 'material';
+    const ch = chainFor(F.matId, F.repair);
+    F.phases = ch;
+    F.phaseIdx = ch.indexOf(cur); // -1 -> seuraava alkaa alusta
+    ensureScoreKeys();
+  }
+
+  // Ulkoisten (rekisteröityjen) vaiheiden kutsut try/catchin sisällä: virhe ei kaada peliä,
+  // enter/update-virhe päättää vaiheen keskiarvopisteillä.
+  let BUILTIN = null;
+  function runPh(def, fn, a) {
+    if (!def || typeof def[fn] !== 'function') return undefined;
+    if (BUILTIN && BUILTIN.has(def)) return def[fn](a);
+    try { return def[fn](a); } catch (e) {
+      warnOnce('err:' + def.key + ':' + fn, 'forge: vaihe "' + def.key + '" ' + fn + '() kaatui: ' + (e && e.message));
+      if ((fn === 'enter' || fn === 'update') && F.mode === 'phase' && F.ph === def && !F.finished) {
+        endPhase(def.key, 50, ['Vaihe keskeytyi']);
+      }
+    }
+    return undefined;
+  }
+
   function startPhase(i) {
+    while (i < F.phases.length && !PH[F.phases[i]]) { warnOnce('ph:' + F.phases[i], 'forge: tuntematon vaihe "' + F.phases[i] + '" ohitetaan'); i++; }
+    if (i >= F.phases.length) { F.phaseIdx = F.phases.length - 1; toSummary(); return; }
     F.phaseIdx = i;
     F.ph = PH[F.phases[i]];
     F.mode = 'phase';
     F.reheat = false;
     F.lock = 0.3;
     F.flawMark = F.flaws.length;
+    F.uiOn = !F.confirm;
     stopLoops();
-    F.ph.enter();
+    runPh(F.ph, 'enter');
+    // needsHeat: liian kylmä metalli -> automaattinen pikakuumennus ahjossa
+    if (F.mode === 'phase' && F.ph.needsHeat && !F.reheat && F.ph.key !== 'material' && F.h < F.mat.heat.lo) {
+      enterReheat(true);
+      F.lock = 0.3;
+      floatT('Kuumenna ensin', 330, 124, '#ffd27a');
+    }
   }
   function nextPhase() {
     const i = F.phaseIdx + 1;
@@ -1639,7 +1825,10 @@
     stopLoops();
     F.reheat = false;
     F.mode = 'interlude';
-    F.inter = { key: k, score, notes: notes || [], t: 0, label: PH[k].label, newFlaws: F.flaws.slice(F.flawMark) };
+    F.uiOn = false;
+    const lb = (PH[k] && PH[k].label) || (F.ph && F.ph.label) || String(k);
+    const nt = Array.isArray(notes) ? notes.map(String) : notes ? [String(notes)] : [];
+    F.inter = { key: k, score, notes: nt, t: 0, label: lb, newFlaws: F.flaws.slice(F.flawMark) };
     F.flawMark = F.flaws.length;
     sfx(score >= 90 ? 'happy' : score >= 40 ? 'pickup' : 'hammerMiss');
   }
@@ -1657,14 +1846,33 @@
     'Palanut kohta': 10, 'Hiushalkeama': 12, 'Karkea raerakenne': 5, 'Hauras karkaisu': 8, 'Pehmeä karkaisu': 6,
     'Sammutushalkeama': 15, 'Ylikuumentunut terä': 7, 'Epätasainen terä': 4, 'Vajaa muoto': 6, 'Purseita': 4,
   };
+  // Kestävyyssakot (vanhat) + flawPenalty-rekisteröidyt
+  const DUR_PEN = { 'Hiushalkeama': 20, 'Sammutushalkeama': 25, 'Palanut kohta': 12, 'Hauras karkaisu': 10, 'Karkea raerakenne': 6, 'Vajaa muoto': 5 };
+  // scoreWeight-rekisteri tuntemattomille pisteavaimille: key -> { w, affects }
+  const SCORE_W = {};
+  const AFF_KEYS = ['durability', 'beauty', 'sharpness'];
+  function extraKeys() {
+    const out = [];
+    const add = (k) => { if (k && k !== 'material' && !BASE_W_KEYS[k] && out.indexOf(k) < 0) out.push(k); };
+    (F.phases || []).forEach(add);
+    Object.keys(F.scores || {}).forEach(add);
+    return out;
+  }
+  const BASE_W_KEYS = { heat: 1, hammer: 1, shape: 1, quench: 1, grind: 1 };
   function buildResult() {
     const sc = F.scores, m = F.mat, p = m.props;
     const hardW = 0.4 + 0.6 * m.hardenable;
     const W = { heat: 0.15, hammer: 0.25, shape: 0.30, quench: 0.15 * hardW, grind: 0.15 };
+    const XK = extraKeys();
     let sum = 0, ws = 0;
     for (const k in W) if (sc[k] != null) { sum += sc[k] * W[k]; ws += W[k]; }
+    for (const k of XK) {
+      if (sc[k] == null || !isFinite(sc[k])) continue;
+      const w = SCORE_W[k] ? SCORE_W[k].w : 0.2;
+      sum += sc[k] * w; ws += w;
+    }
     let q = ws > 0 ? sum / ws : 50;
-    for (const f of F.flaws) q -= FLAW_PEN[f] || 5;
+    for (const f of F.flaws) q -= FLAW_PEN[f] != null ? FLAW_PEN[f] : 5;
     const quality = clamp(Math.round(q), 0, 100);
 
     const v = (k, d) => (sc[k] != null ? sc[k] / 100 : d);
@@ -1673,22 +1881,49 @@
     const weight = clamp(Math.round(50 + 80 * (wv - 1)), 0, 100);
     const hardEff = clamp(p.hardness * F.hardMod, 0, 1.2);
     let sharpness;
-    if (F.item.grind) {
+    // F.blade = esine on hiottava (item.grind tai 'grind' uuden työn ketjussa); korjauksessa
+    // hionta puuttuu ketjusta mutta terä lasketaan kuten ennenkin.
+    if (F.blade) {
       const g = sc.grind != null ? F.sharpMean : 0.35;
       sharpness = 100 * (0.6 * g + 0.4 * Math.min(1, hardEff)) - (hasFlaw('Ylikuumentunut terä') ? 8 : 0);
     } else sharpness = 10 + 25 * Math.min(1, hardEff);
     let durability = 100 * (0.32 * v('hammer', 0.5) + 0.25 * p.toughness + 0.18 * v('quench', 0.5) + 0.15 * v('heat', 0.5) + 0.10 * clamp(F.density, 0, 1))
       + 12 * (massRatio - 1);
-    const DPEN = { 'Hiushalkeama': 20, 'Sammutushalkeama': 25, 'Palanut kohta': 12, 'Hauras karkaisu': 10, 'Karkea raerakenne': 6, 'Vajaa muoto': 5 };
-    for (const f of F.flaws) durability -= DPEN[f] || 0;
-    const finish = F.item.grind && sc.grind != null ? F.polish : v('quench', 0.5);
-    const beauty = 100 * (0.38 * v('shape', 0.5) + 0.32 * p.beauty + 0.15 * finish + 0.15 * v('heat', 0.5)) - 6 * F.flaws.length;
+    for (const f of F.flaws) durability -= DUR_PEN[f] || 0;
+    const finish = F.blade && sc.grind != null ? F.polish : v('quench', 0.5);
+    let beauty = 100 * (0.38 * v('shape', 0.5) + 0.32 * p.beauty + 0.15 * finish + 0.15 * v('heat', 0.5)) - 6 * F.flaws.length;
+    let weightA = weight;
+    // tuntemattomien vaiheiden affects-osuudet: attr sekoitetaan vaiheen pisteisiin
+    // (osuuksien summa rajattu 0.85:een); weight -1..1 siirtää painoa +-20 pistettä.
+    const acc = { durability: [0, 0], beauty: [0, 0], sharpness: [0, 0] };
+    for (const k of XK) {
+      const s = sc[k];
+      if (s == null || !isFinite(s)) continue;
+      const af = (SCORE_W[k] && SCORE_W[k].affects) || {};
+      for (const a of AFF_KEYS) {
+        const f = clamp(num(af[a], 0), 0, 1);
+        if (f > 0) { acc[a][0] += f; acc[a][1] += f * s; }
+      }
+      const fw = clamp(num(af.weight, 0), -1, 1);
+      if (fw) weightA += fw * ((s - 50) / 50) * 20;
+    }
+    const mix = (base, a) => {
+      const [fs, ss] = acc[a];
+      if (fs <= 0) return base;
+      const f = Math.min(0.85, fs);
+      return base * (1 - f) + (ss / fs) * f;
+    };
+    durability = mix(durability, 'durability');
+    beauty = mix(beauty, 'beauty');
+    sharpness = mix(sharpness, 'sharpness');
+    const scores = { heat: sc.heat, hammer: sc.hammer, shape: sc.shape, quench: sc.quench, grind: F.blade && !F.repair ? sc.grind : null };
+    for (const k of XK) scores[k] = sc[k] != null ? sc[k] : null;
     return {
       item: F.itemId, material: F.matId, units: F.units, repair: F.repair,
       quality,
-      scores: { heat: sc.heat, hammer: sc.hammer, shape: sc.shape, quench: sc.quench, grind: F.item.grind && !F.repair ? sc.grind : null },
+      scores,
       attrs: {
-        weight, sharpness: clamp(Math.round(sharpness), 0, 100),
+        weight: clamp(Math.round(weightA), 0, 100), sharpness: clamp(Math.round(sharpness), 0, 100),
         durability: clamp(Math.round(durability), 0, 100), beauty: clamp(Math.round(beauty), 0, 100),
       },
       flaws: F.flaws.slice(),
@@ -1719,19 +1954,34 @@
   }
 
   // ---- vaihepalkki ----
+  // Pitkillä ketjuilla (jopa 8 vaihetta) nimi lyhennetään: täysi nimi + pisteet ->
+  // lyhyt nimi + pisteet -> lyhyt nimi -> katkaistu.
+  const SHORT = {
+    material: 'Metalli', heat: 'Ahjo', hammer: 'Vasara', shape: 'Muoto', quench: 'Kark.', grind: 'Hionta',
+    weld: 'Hitsaus', fold: 'Taitto', dish: 'Kupu', rivet: 'Niitit', engrave: 'Kaiv.',
+  };
+  function stageLabel(ph, s, maxW) {
+    const full = String(ph.label || ph.key || '?');
+    const short = String(ph.short || SHORT[ph.key] || full);
+    const sfx2 = s != null ? ' ' + s : '';
+    const tw = (t) => (S.textWidth ? S.textWidth(t) : t.length * 6);
+    for (const c of [full + sfx2, short + sfx2, short]) if (tw(c) <= maxW) return c;
+    let t = short;
+    while (t.length > 2 && tw(t + '.') > maxW) t = t.slice(0, -1);
+    return t + '.';
+  }
   function drawStageBar() {
     S.rect(0, 20, S.W, 17, 'rgba(12,8,6,0.88)');
-    const n = F.phases.length, w = 540 / n;
-    for (let i = 0; i < n; i++) {
-      const ph = PH[F.phases[i]];
+    const n = Math.max(1, F.phases.length), w = 540 / n;
+    for (let i = 0; i < F.phases.length; i++) {
+      const k = F.phases[i], ph = PH[k] || { key: k, label: k };
       const x = 6 + i * w;
       const done = F.mode === 'summary' || i < F.phaseIdx || (i === F.phaseIdx && F.mode === 'interlude');
       const cur = i === F.phaseIdx && F.mode === 'phase';
       S.rect(x + 1, 22, w - 3, 13, cur ? '#6a4420' : done ? '#2a3a1e' : '#221a14');
       if (cur) outline(x + 1, 22, w - 3, 13, '#ffd27a');
-      const s = F.scores[ph.key];
-      const lb = ph.label + (done && s != null ? ' ' + s : '');
-      txt(lb, x + w / 2, 25, { align: 'center', color: cur ? '#ffe8b0' : done ? '#9fe07a' : '#7a6a5a' });
+      const s = F.scores[k];
+      txt(stageLabel(ph, done && s != null ? s : null, w - 6), x + w / 2, 25, { align: 'center', color: cur ? '#ffe8b0' : done ? '#9fe07a' : '#7a6a5a' });
     }
     txt(fmtTime(F.time), 574, 25, { align: 'center', color: '#c8b08a' });
     if (F.mode !== 'summary') {
@@ -1772,11 +2022,13 @@
       else S.rect(40 + i * 12, 236, 9, 9, i < stars ? '#ffd27a' : '#3a2a20');
     }
     let sy = 252;
-    const order = ['heat', 'hammer', 'shape', 'quench', 'grind'];
+    // kaikki ketjun vaiheet ketjun järjestyksessä (vanhoilla esineillä sama kuin ennen)
+    const order = F.phases.filter((k) => k !== 'material');
+    for (const k of ['heat', 'hammer', 'shape', 'quench', 'grind']) if (order.indexOf(k) < 0 && r.scores[k] != null) order.push(k);
     const parts = [];
-    for (const k of order) if (r.scores[k] != null) parts.push(PH[k].label + ' ' + r.scores[k]);
+    for (const k of order) if (r.scores[k] != null) parts.push(((PH[k] && PH[k].label) || k) + ' ' + r.scores[k]);
     const lines = S.wrap(parts.join(', '), 260);
-    for (const l of lines.slice(0, 3)) { txt(l, 40, sy, { color: '#c8b08a' }); sy += 10; }
+    for (const l of lines.slice(0, 4)) { txt(l, 40, sy, { color: '#c8b08a' }); sy += 10; }
 
     // oikea: ominaisuudet
     const x = 314;
@@ -1809,6 +2061,7 @@
 
   function openConfirm() {
     F.confirm = true;
+    F.uiOn = false;
     stopLoops();
     PH.grind.loopOn = false;
     sfx('click');
@@ -1864,10 +2117,14 @@
       F.sharpMean = 0.35; F.polish = 0; F.even = 1;
       F.grid = null; F.mass0 = 0; F.finalMass = null; F.cutMass = 0; F.shapeAcc = null;
       F.confirm = false; F.result = null; F.inter = null; F.sumT = 0; F.uiOn = false;
+      F.quenchMedium = null; F.ph = null;
+      // hiottava esine: item.grind (vanhat) tai 'grind' uuden työn ketjussa (uudet)
+      F.blade = !!F.item.grind || chainFor(null, false).indexOf('grind') >= 0;
       buildTarget();
       if (F.repair) F.grid = makeRepairGrid();
-      F.phases = F.repair ? ['heat', 'hammer', 'shape', 'quench'] : ['material', 'heat', 'hammer', 'shape', 'quench'];
-      if (!F.repair && F.item.grind) F.phases.push('grind');
+      // ketju: materiaalia ei vielä tiedetä -> uudelleen materiaalivaiheen jälkeen (rechain)
+      F.phases = chainFor(F.repair ? F.matId : null, F.repair);
+      ensureScoreKeys();
       F.phaseIdx = -1;
       F.ph = null;
       F.mode = 'phase';
@@ -1884,6 +2141,7 @@
       F.time += dt;
       F.t += dt;
       if (F.lock > 0) F.lock -= dt;
+      F.uiOn = F.mode === 'phase' && !F.confirm && !F.finished;
       if (F.confirm) {
         if (S.keyPressed && S.keyPressed('Escape')) closeConfirm();
         return;
@@ -1906,10 +2164,16 @@
       if (F.reheat) {
         Forge.update(dt);
         if (key('KeyR') || key('Enter') || key('NumpadEnter')) exitReheat();
-      } else if (F.ph) F.ph.update(dt);
+      } else if (F.ph) {
+        // rekisteröidyt needsHeat-vaiheet: scene hoitaa R-näppäimen (vanhat vaiheet hoitavat itse)
+        const ext = !(BUILTIN && BUILTIN.has(F.ph));
+        const canR = typeof F.ph.canReheat !== 'function' || runPh(F.ph, 'canReheat') !== false;
+        if (ext && F.ph.needsHeat && canR && key('KeyR')) enterReheat();
+        else runPh(F.ph, 'update', dt);
+      }
       if (F.finished || F.mode !== 'phase') return;
       if (!inForge) {
-        F.coal = Math.max(0.08, F.coal - (0.07 * F.coal + 0.012) * dt);
+        F.coal = Math.max(0.08, F.coal - (0.07 * F.coal + 0.012) * uv('coal') * dt);
         F.air = 0;
         F.bpos = Math.max(0, F.bpos - dt / 0.45);
       }
@@ -1920,7 +2184,10 @@
           F.burnTime += dt;
           if (F.burnTime > 0.4 && addFlaw('Palanut kohta', 295, 120)) { sfx('error'); shake(3); }
         }
-        if (F.h > m.heat.hi + 0.04) {
+        // hitsausvaiheet (def.allowHot; oletuksena weld/fold) työskentelevät tarkoituksella
+        // takomisikkunan yläpuolella: ei raerakennevirhettä niistä
+        const hotOk = F.ph.allowHot != null ? !!F.ph.allowHot : (F.ph.key === 'weld' || F.ph.key === 'fold');
+        if (F.h > m.heat.hi + 0.04 && !hotOk) {
           F.overTime += dt;
           if (F.overTime > 7) addFlaw('Karkea raerakenne', 295, 132);
         }
@@ -1930,7 +2197,7 @@
       if (F.mode === 'off') return;
       F.uiOn = F.mode === 'phase' && !F.confirm && !F.finished;
       let station = 'bench';
-      if (F.mode === 'phase' || F.mode === 'interlude') station = F.reheat ? 'forge' : (F.ph ? F.ph.station : 'bench');
+      if (F.mode === 'phase' || F.mode === 'interlude') station = F.reheat ? 'forge' : (F.ph ? F.ph.station || 'anvil' : 'bench');
       // Tausta piirtää aseman esineet (ahjo+palkeet, alasin, allas, hiomakivi); minipelit
       // käyttävät niitä suoraan, joten taustaa himmennetään vain kevyesti.
       const bgOpts = station === 'forge' ? { glow: clamp(F.coal, 0, 1), bellows: clamp(F.bpos, 0, 1) } : {};
@@ -1944,12 +2211,13 @@
         if (F.reheat) {
           Forge.draw('reheat', null);
           const q = F.ph.key === 'quench';
-          drawHelp([q ? 'Kuumenna metalli hieman tavoitesävyn (sininen merkki) yli palkeilla ja palaa sammutusaltaalle.'
-            : 'Kuumenna metalli takaisin takomisikkunaan palkeilla. Varo ylikuumennusta: hiilten lämpö näkyy oranssina merkkinä.',
+          const own = typeof F.ph.reheatTip === 'string' && F.ph.reheatTip;
+          drawHelp([own || (q ? 'Kuumenna metalli hieman tavoitesävyn (sininen merkki) yli palkeilla ja palaa sammutusaltaalle.'
+            : 'Kuumenna metalli takaisin takomisikkunaan palkeilla. Varo ylikuumennusta: hiilten lämpö näkyy oranssina merkkinä.'),
           'Välilyönti tai hiiri pohjassa: palkeet | R tai Enter: takaisin | Esc: luovu']);
         } else {
-          F.ph.draw(ctx);
-          drawHelp(F.ph.help);
+          runPh(F.ph, 'draw', ctx);
+          drawHelp(Array.isArray(F.ph.help) ? F.ph.help : [String(F.ph.help || ''), '']);
         }
         if (F.finished) return;
       }
@@ -1964,5 +2232,65 @@
       if (F.finished) return;
       if (typeof S.hud === 'function') { try { S.hud(ctx); } catch (e) { /* HUD ei kaada takomista */ } }
     },
+  };
+
+  // =====================================================================
+  // S.forgeKit: julkinen rajapinta techniques.js:lle (SPEC2 2.4). Määritellään
+  // latausvaiheessa; techniques.js rekisteröi vaiheensa heti forge.js:n jälkeen.
+  // =====================================================================
+  BUILTIN = new Set(Object.keys(PH).map((k) => PH[k]));
+  const noop = () => {};
+  S.forgeKit = {
+    F, PH,
+    // PH[key] = def; def.key = key. Puuttuvat kentät täydennetään turvallisiksi oletuksiksi.
+    register(key, def) {
+      if (typeof key !== 'string' || !key || !def || typeof def !== 'object') { warnOnce('reg:' + key, 'forge: virheellinen register(' + key + ')'); return null; }
+      def.key = key;
+      if (!def.label) def.label = key;
+      if (!def.station) def.station = 'anvil';
+      // help voi olla getter (vaihekohtainen ohje): ei kirjoiteta getterin päälle
+      const hd = Object.getOwnPropertyDescriptor(def, 'help');
+      if (!(hd && (hd.get || hd.set)) && !Array.isArray(def.help)) def.help = [String(def.help || ''), ''];
+      if (typeof def.enter !== 'function') def.enter = noop;
+      if (typeof def.update !== 'function') def.update = noop;
+      if (typeof def.draw !== 'function') def.draw = noop;
+      PH[key] = def;
+      return def;
+    },
+    // Päättää vaiheen (pisteet 0..100, notes = enintään 2 riviä välipaneeliin), näyttää
+    // välipaneelin ja jatkaa ketjua. Palauttaa false jos vaihe ei ollut aktiivinen.
+    endPhase(key, score, notes) {
+      if (F.mode !== 'phase' || F.finished) return false;
+      endPhase(key || (F.ph && F.ph.key), score, notes);
+      return true;
+    },
+    addFlaw, hasFlaw,
+    // Uuden virheen sakot: laatu -qualityPen, kestävyys -durabilityPen
+    flawPenalty(name, qualityPen, durabilityPen) {
+      if (!name) return;
+      FLAW_PEN[name] = num(qualityPen, 5);
+      DUR_PEN[name] = num(durabilityPen, 0);
+    },
+    // Tuntemattoman pisteavaimen paino laatuun (oletus 0.2) ja osuudet ominaisuuksiin
+    scoreWeight(key, weight, affects) {
+      if (!key) return;
+      SCORE_W[key] = { w: Math.max(0, num(weight, 0.2)), affects: affects && typeof affects === 'object' ? affects : {} };
+    },
+    cool(dt, mult) {
+      if (!F.mat) return;
+      const m = mult == null ? 1 : num(mult, 1);
+      F.h = clamp(F.h - F.mat.cool * m * num(dt, 0) / uv('tongs'), 0, 1);
+    },
+    enterReheat() { enterReheat(false); },
+    exitReheat() { exitReheat(); },
+    clicked, held, key, keyHeld, mouseIn,
+    btn, txt, label, rightPanel,
+    drawGauge, heatCol,
+    metalCol(shade) { return MC(shade == null ? 1 : shade); },
+    metalColFor,
+    sfx, burst, spawn, shake, floatT,
+    uv, stn, clamp, lerp, rnd,
+    AREA: { x: 52, y: 40, w: 412, h: 260 },
+    PANEL: { x: 472, y: 40, w: 160, h: 260 },
   };
 })();
