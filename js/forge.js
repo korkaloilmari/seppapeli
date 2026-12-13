@@ -621,7 +621,9 @@
       F.coal = clamp(F.coal + (F.air * 0.62 * bv - (0.07 * F.coal + 0.012) * uv('coal')) * dt, 0.08, 1);
       const p = F.mat.props;
       const kh = (0.42 / clamp(p.weight, 0.6, 1.6)) * Math.pow(1 / Math.max(1, F.units), 0.25) * F.mat.heatRate;
-      F.h = clamp(F.h + (F.coal * 1.08 - F.h) * kh * dt, 0, 1);
+      const dh = (F.coal * 1.08 - F.h) * kh;
+      F.heatVel = dh > 0 ? dh : 0;
+      F.h = clamp(F.h + dh * dt, 0, 1);
       // liekit (taustan hiilien päältä; tausta piirtää itse hiilet, liekit ja palkeet)
       const FC = stn('forge'), C = FC.coals, B = FC.bellows;
       this.fl += dt * (8 + 46 * F.coal * F.coal);
@@ -1431,6 +1433,7 @@
         const inPlay = mouseIn(52, 40, 412, 260);
         if ((clicked() && inPlay) || key('Space')) {
           this.state = 'dip';
+          F.heatVel = 0;
           this.hPl = F.h; this.tDip = 0; this.sizT = 0.6;
           sfx('sizzle', oil ? { vol: 0.6, pitch: 0.7 } : undefined); shake(2);
           const Wq = stn('quench').water;
@@ -2152,7 +2155,7 @@
       F.cost = 0;
       F.scores = { heat: null, hammer: null, shape: null, quench: null, grind: null };
       F.flaws = []; F.flawMark = 0;
-      F.h = 0.08; F.coal = 0.35; F.air = 0; F.bpos = 0;
+      F.h = 0.08; F.coal = 0.35; F.air = 0; F.bpos = 0; F.heatVel = 0;
       F.burnTime = 0; F.overTime = 0; F.crack = 0; F.reheats = 0; F.reheat = false;
       F.stretch = 0; F.density = 0.5; F.hardMod = 1; F.brittle = 0; F.soft = 0;
       F.sharpMean = 0.35; F.polish = 0; F.even = 1;
@@ -2222,6 +2225,14 @@
         F.coal = Math.max(0.08, F.coal - (0.07 * F.coal + 0.012) * uv('coal') * dt);
         F.air = 0;
         F.bpos = Math.max(0, F.bpos - dt / 0.45);
+        // Jälkilämpö: ahjosta R:llä poistuttaessa lämpö jatkaa hetken nousuaan ennen jäähtymistä
+        const coldWork = F.ph && (F.ph.key === 'engrave' || F.ph.key === 'gemset' || F.ph.key === 'rivet' || F.ph.key === 'grind');
+        if (coldWork) F.heatVel = 0;
+        else if (F.heatVel > 0.001) {
+          F.h = clamp(F.h + F.heatVel * dt, 0, 1);
+          F.heatVel *= Math.exp(-dt * 2.2);
+          if (F.heatVel <= 0.001) F.heatVel = 0;
+        }
       }
       // jatkuvat lämpövaikutukset
       const m = F.mat;
