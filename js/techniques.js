@@ -619,12 +619,12 @@
     updWeld(dt) {
       this.rT += dt;
       for (const b of this.beats) if (b.done) b.ft += dt;
-      const hvv = uv('hammer'), pw = 0.06 * hvv, gw = 0.13 * hvv;
+      const hvv = uv('hammer'), pw = 0.04 * hvv, gw = 0.09 * hvv;
       const sx = this.stackX() + FOLD_L / 4, sy = this.base - this.stackT();
       if ((clicked() && inArea()) || key('Space')) {
         let b = null, be = 1e9;
         for (const x of this.beats) if (!x.done) { const e = Math.abs(this.rT - x.t); if (e < be) { be = e; b = x; } }
-        if (b && be <= 0.3) {
+        if (b && be <= 0.24) {
           b.done = true;
           const hf = heatFactor(F.h, this.M);
           const q = be <= pw ? 1 : be <= gw ? 0.75 : 0.3;
@@ -645,7 +645,7 @@
         }
       }
       for (const x of this.beats) {
-        if (!x.done && this.rT - x.t > 0.3) {
+        if (!x.done && this.rT - x.t > 0.24) {
           x.done = true; x.q = 0; x.g = 'm';
           this.wq.push(0); this.wh.push(heatFactor(F.h, this.M));
           floatT('Ohi!', sx, sy - 14, '#ff6a5a');
@@ -1161,13 +1161,13 @@
     const hvv = uv('hammer'), e = rg.t - rg.T;
     const r = e <= 0 ? RIN + (RR0 - RIN) * clamp(-e / rg.T, 0, 1) : Math.max(1, RIN * (1 - e / 0.3));
     const ae = Math.abs(e);
-    const rc = ae <= 0.06 * hvv ? '#ffe08a' : ae <= 0.14 * hvv ? '#9fe07a' : '#e8e0d0';
+    const rc = ae <= 0.04 * hvv ? '#ffe08a' : ae <= 0.095 * hvv ? '#9fe07a' : '#e8e0d0';
     ringPx(x, y, RIN, 'rgba(255,255,255,0.55)', 1);
     ringPx(x, y, r, rc, 2);
   }
   // ajoitus: e = lyöntihetki - tavoite; null = ei lyöty
   function grade(e) {
-    const hvv = uv('hammer'), pw = 0.06 * hvv, gw = 0.14 * hvv;
+    const hvv = uv('hammer'), pw = 0.04 * hvv, gw = 0.095 * hvv;
     if (e == null) return { q: 0, g: 'miss', t: 'Löysä!', c: '#ff5a4a' };
     if (Math.abs(e) <= pw) return { q: 1, g: 'perfect', t: 'Täydellinen!', c: '#ffe08a' };
     if (Math.abs(e) <= gw) return { q: 0.75, g: 'good', t: 'Hyvä', c: '#9fe07a' };
@@ -1240,9 +1240,9 @@
       if (!this.ring) { this.gap -= dt; if (this.gap <= 0) this.ring = { t: 0, T: 0.72 }; return; }
       const rg = this.ring;
       rg.t += dt;
-      const gw = 0.14 * uv('hammer');
+      const gw = 0.095 * uv('hammer');
       if ((clicked() && inArea()) || key('Space')) this.peen(hc, rg.t - rg.T);
-      else if (rg.t > rg.T + gw + 0.12) this.peen(hc, null);
+      else if (rg.t > rg.T + gw + 0.09) this.peen(hc, null);
     },
     peen(h, e) {
       const G = grade(e);
@@ -1418,9 +1418,9 @@
       if (!this.ring) { this.gap -= dt; if (this.gap <= 0) this.ring = { t: 0, T: 0.55 }; return; }
       const rg = this.ring;
       rg.t += dt;
-      const gw = 0.14 * uv('hammer');
+      const gw = 0.095 * uv('hammer');
       if ((clicked() && inArea()) || key('Space')) this.mailPeen(rg.t - rg.T);
-      else if (rg.t > rg.T + gw + 0.12) this.mailPeen(null);
+      else if (rg.t > rg.T + gw + 0.09) this.mailPeen(null);
     },
     closeRing() {
       this.mstate = 'close';
@@ -2028,11 +2028,11 @@
   // 6. JALOKIVIEN ISTUTUS (Kuninkaan kruunu)
   // =====================================================================
   const GEM_DEFS = [
-    { name: 'Smaragdi',          col: '#22a055', hi: '#78eca6', lo: '#0f5a2c', r: 16, sway: 5.5, f1: 2.3, f2: 3.7, rate: 1.15, winLo: 0.62, winW: 0.18, cut: 'oct',  w: 1.0 },
-    { name: 'Safiiri',           col: '#2862d8', hi: '#80b8ff', lo: '#122f78', r: 18, sway: 6.8, f1: 2.7, f2: 4.3, rate: 1.30, winLo: 0.66, winW: 0.16, cut: 'oval', w: 1.0 },
-    { name: 'Kuninkaan rubiini', col: '#e0283c', hi: '#ff8e9a', lo: '#780e1a', r: 22, sway: 9.5, f1: 3.4, f2: 5.5, rate: 1.55, winLo: 0.72, winW: 0.13, cut: 'hex',  w: 1.4 },
-    { name: 'Safiiri',           col: '#2862d8', hi: '#80b8ff', lo: '#122f78', r: 18, sway: 6.8, f1: 2.9, f2: 4.5, rate: 1.32, winLo: 0.66, winW: 0.16, cut: 'oval', w: 1.0 },
-    { name: 'Smaragdi',          col: '#22a055', hi: '#78eca6', lo: '#0f5a2c', r: 16, sway: 5.5, f1: 2.4, f2: 3.9, rate: 1.18, winLo: 0.62, winW: 0.18, cut: 'oct',  w: 1.0 },
+    { name: 'Smaragdi',          col: '#22a055', hi: '#78eca6', lo: '#0f5a2c', r: 16, sway: 5.5, f1: 2.3, f2: 3.7, rate: 1.15, winLo: 0.64, winW: 0.13, cut: 'oct',  w: 1.0 },
+    { name: 'Safiiri',           col: '#2862d8', hi: '#80b8ff', lo: '#122f78', r: 18, sway: 6.8, f1: 2.7, f2: 4.3, rate: 1.30, winLo: 0.68, winW: 0.11, cut: 'oval', w: 1.0 },
+    { name: 'Kuninkaan rubiini', col: '#e0283c', hi: '#ff8e9a', lo: '#780e1a', r: 22, sway: 9.5, f1: 3.4, f2: 5.5, rate: 1.55, winLo: 0.74, winW: 0.09, cut: 'hex',  w: 1.4 },
+    { name: 'Safiiri',           col: '#2862d8', hi: '#80b8ff', lo: '#122f78', r: 18, sway: 6.8, f1: 2.9, f2: 4.5, rate: 1.32, winLo: 0.68, winW: 0.11, cut: 'oval', w: 1.0 },
+    { name: 'Smaragdi',          col: '#22a055', hi: '#78eca6', lo: '#0f5a2c', r: 16, sway: 5.5, f1: 2.4, f2: 3.9, rate: 1.18, winLo: 0.64, winW: 0.13, cut: 'oct',  w: 1.0 },
   ];
   const PRONG_DIRS = [
     { name: 'Ylä',   dx: 0,  dy: -1 },

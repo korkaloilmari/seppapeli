@@ -563,7 +563,7 @@
       S.rect(G.sx - 5, gy(mv) - 1, 2, 3, mc);
     }
     if (opts.quench) {
-      const tol = PH.quench && PH.quench.tols ? PH.quench.tols().tol : 0.045 * uv('quench');
+      const tol = PH.quench && PH.quench.tols ? PH.quench.tols().tol : 0.032 * uv('quench');
       const qa = gy(m.quench.temp + tol), qb = gy(m.quench.temp - tol);
       S.rect(G.sx, qa, G.sw, Math.max(1, qb - qa), 'rgba(110,170,255,0.45)');
       S.rect(G.sx - 3, gy(m.quench.temp), G.sw + 6, 1, '#6eaaff');
@@ -973,7 +973,7 @@
       const g = this.geom();
       return { x: g.x0 + tg.fx * g.pw * g.cs, y: g.y0 + tg.fy * g.ph * g.cs };
     },
-    ringTime() { return clamp(1.3 - this.combo * 0.04, 0.8, 1.3) * (F.order && F.order.royal ? 0.80 : 1); },
+    ringTime() { return clamp(1.15 - this.combo * 0.04, 0.72, 1.15) * (F.order && F.order.royal ? 0.80 : 1); },
     winScale() { return uv('hammer') * (F.order && F.order.royal ? 0.82 : 1); },
     spawnTarget() {
       let fx, fy;
@@ -1013,7 +1013,7 @@
       tg.t += dt;
       const inArea = mouseIn(HAREA.x, HAREA.y, HAREA.w, HAREA.h);
       const strike = (clicked() && inArea) || key('Space');
-      const lateWin = 0.17 * this.winScale() + 0.12;
+      const lateWin = 0.115 * this.winScale() + 0.09;
       if (strike) this.resolve({ x: S.input.x, y: S.input.y });
       else if (tg.t > tg.T + lateWin) this.resolve(null);
     },
@@ -1021,7 +1021,7 @@
       const tg = this.target;
       const hv = this.winScale();
       const e = tg.t - tg.T;
-      const pw = 0.07 * hv, gw = 0.17 * hv;
+      const pw = 0.045 * hv, gw = 0.115 * hv;
       const p = this.tPos(tg);
       let grade;
       if (!mp) grade = 'late';
@@ -1118,7 +1118,7 @@
         const e = tg.t - tg.T;
         const r = e <= 0 ? RIN + (R0 - RIN) * clamp(-e / tg.T, 0, 1) : Math.max(1, RIN * (1 - e / 0.3));
         const ae = Math.abs(e);
-        const rc = ae <= 0.07 * hv ? '#ffe08a' : ae <= 0.17 * hv ? '#9fe07a' : '#e8e0d0';
+        const rc = ae <= 0.045 * hv ? '#ffe08a' : ae <= 0.115 * hv ? '#9fe07a' : '#e8e0d0';
         ringPx(p.x, p.y, RIN, 'rgba(255,255,255,0.55)', 1);
         ringPx(p.x, p.y, r, rc, 2);
         S.rect(p.x - 1, p.y - 5, 2, 3, '#ffffff'); S.rect(p.x - 1, p.y + 3, 2, 3, '#ffffff');
@@ -1393,7 +1393,7 @@
     tols() {
       const qv = uv('quench'), m = F.mat;
       const ov = this.medium === 'oil' ? oilWin() : 1;
-      return { tol: 0.045 * qv * ov, tolT: (0.3 * qv + 0.1 * m.quench.time) * ov };
+      return { tol: 0.032 * qv * ov, tolT: (0.20 * qv + 0.07 * m.quench.time) * ov };
     },
     setMedium(md) {
       if (this.state !== 'wait' || this.oilLv < 1 || this.medium === md) return;
