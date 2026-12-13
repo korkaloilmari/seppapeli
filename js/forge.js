@@ -1166,12 +1166,14 @@
     cut: { name: 'Leikkuri', desc: 'Leikkaa metallia pois (paksusta 2). Massa menetetään.' },
   };
   function touchesMetalAfter(G, a, b, fx, fy) {
-    return DIRS.some(([nx, ny]) => {
-      const rx = a + nx, ry = b + ny;
-      if (!inb(rx, ry)) return false;
-      if (rx === fx && ry === fy) return false;
-      return G[ry][rx] > 0;
-    });
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const rx = a + dx, ry = b + dy;
+      if (!inb(rx, ry)) continue;
+      if (rx === fx && ry === fy) continue;
+      if (G[ry][rx] > 0) return true;
+    }
+    return false;
   }
   function planStrike(tool, x, y, dir) {
     const G = F.grid, T = F.T;
