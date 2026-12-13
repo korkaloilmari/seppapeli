@@ -777,7 +777,12 @@
       const v = clamp(u, F.uMin, F.uMax);
       if (v !== F.units) { F.units = v; sfx('click'); }
     },
-    cost() { const m = this.list[this.sel]; return m ? num(m.cost, 0) * F.units : 0; },
+    unitCost(m) {
+      if (!m) return 0;
+      if (typeof S.matCost === 'function' && m.id) return S.matCost(m.id);
+      return num(m.cost, 0);
+    },
+    cost() { const m = this.list[this.sel]; return m ? this.unitCost(m) * F.units : 0; },
     canAfford() { return (st().money || 0) >= this.cost(); },
     confirm() {
       const m = this.list[this.sel];
@@ -815,7 +820,11 @@
         const tc = sel ? '#2a1a10' : '#f4e9d8', sh = !sel, sub = sel ? '#6a4424' : '#e8c890';
         txt((i + 1) + '. ' + nm.name, r.x + 9, r.y + L.name, { color: tc, scale: 2, shadow: sh });
         if (!sprIngot(r.x + r.w - 30, r.y + L.ingot, nm.id, 0, 1)) drawIngotBlock(r.x + r.w - 30, r.y + L.ingot, 30, 10, nm.id, 0);
-        txt(fm(nm.cost) + ' / harkko', r.x + 9, r.y + L.cost, { color: sub, shadow: sh });
+        const curCost = this.unitCost(m);
+        const baseCost = num(nm.cost, 0);
+        const costCol = curCost < baseCost ? (sel ? '#2c6e1e' : '#8be068') : curCost > baseCost ? (sel ? '#9e2618' : '#ff8a68') : sub;
+        const costTag = curCost < baseCost ? ' (-50 %)' : curCost > baseCost ? ' (+40 %)' : '';
+        txt(fm(curCost) + ' / harkko' + costTag, r.x + 9, r.y + L.cost, { color: costCol, shadow: sh });
         STAT_ROWS.forEach((row, k) => {
           const yy = r.y + L.st0 + k * L.sdy;
           txt(row[0], r.x + 9, yy, { color: tc, shadow: sh });
@@ -923,7 +932,10 @@
       const inSweet = h >= sw.lo && h <= sw.hi;
       if (!this.started) {
         if (inSweet) { this.started = true; this.wasInWhite = true; }
-        else if (h > m.burn) this.tBurn += dt;
+        else if (h > m.heat.hi) {
+          this.outWhiteT += dt;
+          if (h > m.burn) this.tBurn += dt; else this.tOver += dt;
+        }
       }
       if (this.started) {
         if (inWhite) {
@@ -950,14 +962,14 @@
       if (F.mode !== 'phase') return;
       const ratio = this.tIn / (this.tIn + 0.6 * this.tOver + 0.4 * this.tUnder + 0.0001);
       const sweetFrac = this.tIn > 0 ? clamp(this.tSweet / this.tIn, 0, 1) : 0;
-      const outPen = this.leftWhite > 0 ? Math.min(40, this.leftWhite * 5 + this.outWhiteT * 10) : 0;
+      const outPen = (this.leftWhite > 0 || this.outWhiteT > 0) ? Math.min(40, this.leftWhite * 5 + this.outWhiteT * 10) : 0;
       const raw = clamp(35 + 51 * ratio + 14 * sweetFrac - outPen - Math.min(45, this.tBurn * 25), 0, 100);
       // 100 pistettä vain jos lämpö pysyi koko läpikuumennuksen ajan vihreällä alueella
-      const allSweet = this.tIn > 0 && sweetFrac >= 0.999 && this.leftWhite === 0 && this.tBurn === 0;
+      const allSweet = this.tIn > 0 && sweetFrac >= 0.999 && this.leftWhite === 0 && this.outWhiteT === 0 && this.tBurn === 0;
       const score = allSweet ? 100 : Math.min(99, raw);
       const notes = ['Vihreällä ' + this.tSweet.toFixed(1) + ' / ' + this.tIn.toFixed(1) + ' s'];
       if (this.leftWhite > 0) notes.push('Poistui ikkunasta ' + this.leftWhite + ' krt (-' + Math.round(outPen) + ' p)');
-      else if (this.tOver > 0.5) notes.push('Liian kuuma ' + this.tOver.toFixed(1) + ' s');
+      else if (this.tOver > 0.2) notes.push('Liian kuuma ' + this.tOver.toFixed(1) + ' s (-' + Math.round(outPen) + ' p)');
       else if (this.tUnder > 0.5) notes.push('Jäähtyi välillä ' + this.tUnder.toFixed(1) + ' s');
       sfx('whoosh');
       endPhase('heat', score, notes);
@@ -1082,9 +1094,9 @@
           grade = ['off', 'good', 'perfect'][g];
         }
       }
-      const m = F.mat, lo = m.heat.lo, h = F.h;
-      const hf = h >= lo ? 1 : h >= lo - 0.08 ? 0.6 : 0.25;
-      const pm = h >= lo ? 1 : h >= lo - 0.08 ? 0.85 : 0.65;
+      const m = F.mat, lo = m.heat.lo, hi = m.heat.hi, h = F.h;
+      const hf = h > m.burn ? 0.45 : h > hi ? 0.75 : h >= lo ? 1 : h >= lo - 0.08 ? 0.6 : 0.25;
+      const pm = h > m.burn ? 0.55 : h > hi ? 0.78 : h >= lo ? 1 : h >= lo - 0.08 ? 0.85 : 0.65;
       const PTS = { perfect: 100, good: 80, off: 35, wrong: 15, late: 0 };
       const Q = { perfect: 1, good: 0.75, off: 0.3, wrong: 0.1, late: 0 };
       const q = Q[grade];
@@ -1100,6 +1112,8 @@
           F.crack += (lo - h) * 3.2 * (1.25 - m.props.toughness) * (grade === 'wrong' ? 0.6 : 1);
           if (h < lo - 0.08) floatT('Liian kylmä!', hp.x, hp.y - 26, '#8ab4ff');
           crackCheck(hp.x, hp.y);
+        } else if (h > hi) {
+          floatT(h > m.burn ? 'Palaa!' : 'Liian kuuma!', hp.x, hp.y - 26, h > m.burn ? '#ff4a3a' : '#ff9a3a');
         }
         F.h = Math.max(0, F.h - 0.006);
         const gg = this.geom();
@@ -1282,7 +1296,7 @@
       this.tools = ['flat', 'peen'];
       if (F.itemId === 'horseshoe') this.tools.push('horn');
       this.tools.push('cut');
-      this.tool = 'flat'; this.dir = 0; this.strikes = 0;
+      this.tool = 'flat'; this.dir = 0; this.strikes = 0; this.badHeat = 0;
       this.hover = null; this.preview = null; this.flash = [];
       const cs = clamp(Math.floor(Math.min(400 / F.GW, 228 / F.GH)), 5, 16);
       this.L = { cs, gx: Math.round(258 - (F.GW * cs) / 2), gy: Math.round(170 - (F.GH * cs) / 2) };
@@ -1371,7 +1385,14 @@
       }
       // Poista automaattisesti yksin (ilman 8-suuntaisia naapureita) jääneet palat
       this.pruneIsolated(px, py);
-      if (F.h < lo) { F.crack += 0.025 * (1.25 - tough); crackCheck(px, py); }
+      if (F.h < lo) {
+        this.badHeat += 1;
+        F.crack += 0.025 * (1.25 - tough);
+        crackCheck(px, py);
+      } else if (F.h > m.heat.hi) {
+        this.badHeat += F.h > m.burn ? 1.5 : 1;
+        floatT(F.h > m.burn ? 'Palaa!' : 'Liian kuuma!', px, py - 20, F.h > m.burn ? '#ff4a3a' : '#ff9a3a');
+      }
       const av = uv('anvil');
       F.h = Math.max(0, F.h - (this.tool === 'horn' ? 0.008 : 0.004) / av);
       this.strikes++;
@@ -1391,8 +1412,10 @@
       F.finalMass = s.mass;
       if (s.missing / F.tCount > 0.12) addFlaw('Vajaa muoto');
       if (s.extra / F.tCount > 0.12) addFlaw('Purseita');
-      const score = shapeScore(s.acc);
-      const notes = ['Tarkkuus ' + pct(s.acc) + ' (alussa ' + pct(this.startAcc) + ')', 'Lyöntejä ' + this.strikes];
+      const heatPen = this.badHeat > 0 ? Math.min(25, Math.round(this.badHeat * 3)) : 0;
+      const score = clamp(shapeScore(s.acc) - heatPen, 0, 100);
+      const notes = ['Tarkkuus ' + pct(s.acc) + ' (alussa ' + pct(this.startAcc) + ')',
+        heatPen > 0 ? ('Väärä lämpö: -' + heatPen + ' p') : ('Lyöntejä ' + this.strikes)];
       sfx('whoosh');
       endPhase('shape', score, notes);
     },
@@ -1987,6 +2010,11 @@
     }
     let q = ws > 0 ? sum / ws : 50;
     for (const f of F.flaws) q -= FLAW_PEN[f] != null ? FLAW_PEN[f] : 5;
+    // Jatkuva sakko hyvän lämpöalueen ylityksestä tai palamisesta missä tahansa vaiheessa / uudelleenkuumennuksessa
+    const overPen = F.overTime > 0.15 ? Math.min(18, F.overTime * 2.5) : 0;
+    const burnPen = F.burnTime > 0 ? Math.min(25, F.burnTime * 15) : 0;
+    const heatPen = overPen + burnPen;
+    q -= heatPen;
     q = clamp(q, 0, 100);
     // Huippulaadun tiukka mestaruuskäyrä: 75:n jälkeen jokainen piste vaatii yhä enemmän,
     // ja tasan 100 vaatii virheettömän työn sekä täydet 100 pistettä jokaisesta vaiheesta.
@@ -1994,7 +2022,7 @@
       const t = (q - 75) / 25;
       q = 75 + 25 * Math.pow(t, 1.45);
     }
-    let allPerfect = F.flaws.length === 0 && ws > 0;
+    let allPerfect = F.flaws.length === 0 && heatPen <= 0 && ws > 0;
     for (const k in W) if (sc[k] != null && sc[k] < 100) allPerfect = false;
     for (const k of XK) if (sc[k] != null && isFinite(sc[k]) && sc[k] < 100) allPerfect = false;
     const quality = allPerfect && q >= 99.95 ? 100 : clamp(Math.min(99, Math.floor(q + 0.35)), 0, 99);
@@ -2014,6 +2042,7 @@
     let durability = 100 * (0.32 * v('hammer', 0.5) + 0.25 * p.toughness + 0.18 * v('quench', 0.5) + 0.15 * v('heat', 0.5) + 0.10 * clamp(F.density, 0, 1))
       + 12 * (massRatio - 1);
     for (const f of F.flaws) durability -= DUR_PEN[f] || 0;
+    durability -= Math.round(overPen * 0.6 + burnPen);
     const finish = F.blade && sc.grind != null ? F.polish : v('quench', 0.5);
     let beauty = 100 * (0.38 * v('shape', 0.5) + 0.32 * p.beauty + 0.15 * finish + 0.15 * v('heat', 0.5)) - 6 * F.flaws.length;
     let weightA = weight;
@@ -2051,6 +2080,7 @@
         durability: clamp(Math.round(durability), 0, 100), beauty: clamp(Math.round(beauty), 0, 100),
       },
       flaws: F.flaws.slice(),
+      heatPen: Math.round(heatPen),
       hiltMat: F.hiltMat,
       polishTint: F.polishTint,
       timeSpent: Math.round(F.time),
@@ -2085,7 +2115,7 @@
   const SHORT = {
     material: 'Metalli', heat: 'Ahjo', hammer: 'Vasara', shape: 'Muoto', quench: 'Kark.', grind: 'Hionta',
     weld: 'Hitsaus', fold: 'Taitto', dish: 'Kupu', rivet: 'Niitit', engrave: 'Kaiv.', gemset: 'Jalokivet',
-    hilt: 'Kahva', polish: 'Sinistys',
+    hilt: 'Kahva', polish: 'Sinistys', cast: 'Valu',
   };
   function stageLabel(ph, s, maxW) {
     const full = String(ph.label || ph.key || '?');
@@ -2206,6 +2236,7 @@
       : (F.cost ? '   Materiaalit ' + fm(F.cost) : '');
     txt('Aika ' + fmtTime(F.time) + costTxt, x, 236, { color: supplied ? '#e8c890' : '#c8b08a' });
     if (F.reheats) txt('Uudelleenkuumennuksia ' + F.reheats, x, 248, { color: '#8a7a60' });
+    if (r.heatPen > 0) txt('Lämpöalueen ylitys -' + r.heatPen + ' p', x, F.reheats ? 258 : 248, { color: '#ff9a3a' });
     const btnX = royal || special ? 420 : 440, btnW = royal || special ? 196 : 176;
     const btnLbl = royal ? 'Esittele kuninkaalle (Enter)' : special ? 'Esittele tilaajalle (Enter)' : 'Vie asiakkaalle (Enter)';
     if (S.button('f_deliver', btnX, 268, btnW, 24, btnLbl, { enabled: F.sumT > 0.4 }) && F.sumT > 0.4) deliver();
@@ -2340,7 +2371,7 @@
         F.air = 0;
         F.bpos = Math.max(0, F.bpos - dt / 0.45);
         // Jälkilämpö: ahjosta R:llä poistuttaessa lämpö jatkaa hetken nousuaan ennen jäähtymistä
-        const coldWork = F.ph && (F.ph.key === 'engrave' || F.ph.key === 'gemset' || F.ph.key === 'rivet' || F.ph.key === 'grind' || F.ph.key === 'hilt' || F.ph.key === 'polish');
+        const coldWork = F.ph && (F.ph.key === 'engrave' || F.ph.key === 'gemset' || F.ph.key === 'rivet' || F.ph.key === 'grind' || F.ph.key === 'hilt' || F.ph.key === 'polish' || F.ph.key === 'cast');
         if (coldWork) F.heatVel = 0;
         else if (F.heatVel > 0.001) {
           F.h = clamp(F.h + F.heatVel * dt, 0, 1);
@@ -2358,9 +2389,9 @@
         // hitsausvaiheet (def.allowHot; oletuksena weld/fold) työskentelevät tarkoituksella
         // takomisikkunan yläpuolella: ei raerakennevirhettä niistä
         const hotOk = F.ph.allowHot != null ? !!F.ph.allowHot : (F.ph.key === 'weld' || F.ph.key === 'fold');
-        if (F.h > m.heat.hi + 0.04 && !hotOk) {
+        if (F.h > m.heat.hi && !hotOk) {
           F.overTime += dt;
-          if (F.overTime > 7) addFlaw('Karkea raerakenne', 295, 132);
+          if (F.overTime > 3.5) addFlaw('Karkea raerakenne', 295, 132);
         }
       }
     },

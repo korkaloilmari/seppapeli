@@ -829,6 +829,42 @@
       }
       operc(v, out, t + 0.08, 'sine', 4186 * p, 0, 0, 0.05, 0.004, 0.22);
     },
+    pour(v, t, p) {                               // matala sulan metallin solina + pehmeä kuplinta
+      p *= rnd(0.96, 1.04);
+      const out = v.out;
+      const g = gain(v, 0);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.36, t + 0.05);
+      g.gain.setTargetAtTime(0.24, t + 0.06, 0.1);
+      g.gain.setTargetAtTime(0, t + 0.26, 0.08);
+      g.connect(out);
+      const end = t + 0.26 + 0.08 * 6.5;
+      const lp = filt(v, 'lowpass', 420 * p, 0.8);
+      lp.frequency.setValueAtTime(340 * p, t);
+      lp.frequency.linearRampToValueAtTime(520 * p, t + 0.14);
+      lp.frequency.linearRampToValueAtTime(320 * p, t + 0.34);
+      noise(v, t, end, brownBuf).connect(lp);
+      lp.connect(g);
+      const bp = filt(v, 'bandpass', 640 * p, 1.4);
+      noise(v, t, end).connect(bp);
+      mix(v, bp, 0.22, g);
+      nperc(v, out, t + 0.02, 'bandpass', 1800 * p, 1.2, 0.06, 0.01, 0.05);
+      for (let i = 0; i < 3; i++) {               // pehmeä kuplinta
+        const bt = t + 0.03 + i * 0.085 + rnd(0, 0.03);
+        const bf = rnd(140, 240) * p;
+        operc(v, out, bt, 'sine', bf, bf * rnd(1.5, 1.9), 0.038, rnd(0.07, 0.11), 0.004, 0.025);
+      }
+    },
+    moldBreak(v, t, p) {                          // saven kuiva murtuminen ja rapina
+      p *= rnd(0.96, 1.04);
+      const out = v.out;
+      nperc(v, out, t, 'bandpass', 1450 * p, 1.1, 0.56, 0.0008, 0.022);
+      nperc(v, out, t, 'lowpass', 650 * p, 0.8, 0.42, 0.001, 0.035);
+      operc(v, out, t, 'triangle', 210 * p, 75 * p, 0.05, 0.36, 0.001, 0.04);
+      for (let i = 0; i < 5; i++) {               // savimurusten ropina
+        nperc(v, out, t + 0.02 + rnd(0, 0.16), 'bandpass', rnd(900, 3200) * p, rnd(1.4, 2.2), rnd(0.11, 0.28), 0.0008, rnd(0.006, 0.016));
+      }
+    },
   };
 
   // uudelleenlaukaisun minimiväli samalle efektille (s)
@@ -836,7 +872,8 @@
     sizzle: 0.1, whoosh: 0.06, pickup: 0.03, coin: 0.05, error: 0.08, upgrade: 0.12, angry: 0.3,
     happy: 0.3, bell: 0.25, dayEnd: 0.8, crack: 0.1, bellows: 0.12, grind: 0.1, door: 0.3,
     scroll: 0.08, buy: 0.1, rivet: 0.04, engrave: 0.06, weld: 0.1, flux: 0.1,
-    fanfare: 0.5, gemSet: 0.04, gemCrack: 0.08, crownFail: 0.6, woodHit: 0.045, polishSpark: 0.08 };
+    fanfare: 0.5, gemSet: 0.04, gemCrack: 0.08, crownFail: 0.6, woodHit: 0.045, polishSpark: 0.08,
+    pour: 0.22, moldBreak: 0.08 };
 
   // ---------------------------------------------------------------------------
   // Loopit: builder(v, t) rakentaa jatkuvat lähteet v.out:iin ja palauttaa tason

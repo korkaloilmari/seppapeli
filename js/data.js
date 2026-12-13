@@ -484,6 +484,64 @@
     '.......####.........................',
   ];
 
+  // --- Laajennus 8: valettavat esineet ---
+  const SHAPE_CAULDRON = [
+    '..##############..',
+    '##################',
+    '##.############.##',
+    '.################.',
+    '.################.',
+    '.################.',
+    '.################.',
+    '..##############..',
+    '...############...',
+    '....##########....',
+    '...###..##..###...',
+    '..##....##....##..',
+  ];
+  const SHAPE_BELL = [
+    '......####......',
+    '.....##..##.....',
+    '.....######.....',
+    '....########....',
+    '...##########...',
+    '...##########...',
+    '...##########...',
+    '..############..',
+    '..############..',
+    '.##############.',
+    '################',
+    '......####......',
+  ];
+  const SHAPE_MEDALLION = [
+    '....####....',
+    '...##..##...',
+    '....####....',
+    '...######...',
+    '..########..',
+    '.##########.',
+    '############',
+    '############',
+    '.##########.',
+    '..########..',
+    '...######...',
+    '....####....',
+  ];
+  const SHAPE_CANDELABRA = [
+    '..........##..........',
+    '..##.....####.....##..',
+    '.####....####....####.',
+    '..##......##......##..',
+    '..##......##......##..',
+    '..###.....##.....###..',
+    '...################...',
+    '....##############....',
+    '.........####.........',
+    '..........##..........',
+    '.......########.......',
+    '.....############.....',
+  ];
+
   // Terän laskenta pohjakuviosta (ajetaan kerran latauksessa, ei riippuvuuksia).
   function rightEdge(shape) {
     const out = [];
@@ -577,6 +635,16 @@
       recipe: { price: 90, minRep: 10, source: 'shop',
         desc: 'Arkun tai oven avain. Pieni työ, mutta kaiverrettu kahva ilahduttaa.' },
     },
+    cauldron: {
+      id: 'cauldron', name: 'Valurautapata', part: 'valurautapadan', gen: 'valurautapadan',
+      basePrice: 48, minRep: 12,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 10, grind: false, time: 125,
+      shape: SHAPE_CAULDRON, edge: null,
+      wishes: ['durable', 'light'],
+      group: 'arki', stages: ['heat', 'cast', 'rivet'], masterOf: null,
+      recipe: { price: 85, minRep: 12, source: 'shop',
+        desc: 'Kestävä kolmijalkainen valurautapata keittotulelle.' },
+    },
 
     // --- Aseet ---
     dagger: {
@@ -617,7 +685,7 @@
       units: { min: 1, max: 3, ideal: 2 }, hits: 8, grind: false, time: 125,
       shape: SHAPE_CANDLE, edge: null,
       wishes: ['beautiful', 'light', 'fast'],
-      group: 'koriste', stages: ['heat', 'hammer', 'shape', 'engrave'], masterOf: null,
+      group: 'koriste', stages: ['heat', 'cast', 'engrave'], masterOf: null,
       recipe: { price: 120, minRep: 20, source: 'shop',
         desc: 'Kolmijalkainen jalka pöydälle tai alttarille. Kaunis metalli maksaa itsensä takaisin.' },
     },
@@ -631,13 +699,33 @@
       recipe: { price: 150, minRep: 25, source: 'blueprint',
         desc: 'Liljapäinen saranaraudoitus kirkon tai kartanon oveen. Opitaan asiakkaan piirustuksesta.' },
     },
+    medallion: {
+      id: 'medallion', name: 'Riipus', part: 'riipuksen', gen: 'riipuksen',
+      basePrice: 70, minRep: 20,
+      units: { min: 1, max: 2, ideal: 1 }, hits: 8, grind: false, time: 130,
+      shape: SHAPE_MEDALLION, edge: null,
+      wishes: ['beautiful', 'light'],
+      group: 'koriste', stages: ['heat', 'cast', 'engrave', 'polish'], masterOf: null,
+      recipe: { price: 110, minRep: 20, source: 'blueprint',
+        desc: 'Hienostunut valettu ja kaiverrettu kaulariipus.' },
+    },
+    bell: {
+      id: 'bell', name: 'Pronssikello', part: 'pronssikellon', gen: 'pronssikellon',
+      basePrice: 85, minRep: 25,
+      units: { min: 2, max: 4, ideal: 3 }, hits: 10, grind: false, time: 165,
+      shape: SHAPE_BELL, edge: null,
+      wishes: ['beautiful', 'durable'],
+      group: 'koriste', stages: ['heat', 'cast', 'engrave', 'polish'], masterOf: null,
+      recipe: { price: 140, minRep: 25, source: 'shop',
+        desc: 'Kirkasääninen valettu kello kylän torniin tai kartanoon.' },
+    },
     ring: {
       id: 'ring', name: 'Sormus', part: 'sormuksen', gen: 'sormuksen',
       basePrice: 50, minRep: 50,   // 1 harkko + 3 vaihetta: 60 oli ~2x miekan tuotto/min
       units: { min: 1, max: 1, ideal: 1 }, hits: 4, grind: false, time: 100,
       shape: SHAPE_RING, edge: null,
       wishes: ['beautiful', 'light', 'fast'],
-      group: 'koriste', stages: ['heat', 'shape', 'engrave'], masterOf: null,
+      group: 'koriste', stages: ['heat', 'cast', 'engrave'], masterOf: null,
       recipe: { price: 220, minRep: 50, source: 'blueprint',
         desc: 'Sinettisormus hienolle sormelle. Pieni, mutta kaiverrus näkyy kauas. Opitaan piirustuksesta.' },
     },
@@ -704,6 +792,16 @@
       group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench', 'engrave', 'polish'], masterOf: 'helmet',
       recipe: { price: 600, minRep: 65, source: 'merchant',
         desc: 'Umpinainen ruukkukypärä silmärakoineen. Turnauksissa ei katsota hintaa, vaan kiiltoa.' },
+    },
+    candelabra: {
+      id: 'candelabra', name: 'Kynttiläkruunu', part: 'kynttiläkruunun', gen: 'kynttiläkruunun',
+      basePrice: 175, minRep: 55,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 14, grind: false, time: 210,
+      shape: SHAPE_CANDELABRA, edge: null,
+      wishes: ['beautiful', 'durable'],
+      group: 'koriste', stages: ['heat', 'cast', 'engrave', 'polish'], masterOf: 'candle',
+      recipe: { price: 420, minRep: 55, source: 'merchant',
+        desc: 'Kolmihaarainen mestaritason valettu kynttiläkruunu juhlasaleihin.' },
     },
 
     // --- Kuninkaan haaste ---
@@ -800,12 +898,12 @@
       blueprintChance: 0.06,
       names: ['Matti', 'Liisa', 'Pekka', 'Kaisa', 'Heikki', 'Anni', 'Juho', 'Elina', 'Olli', 'Marketta', 'Simo', 'Aino'],
       style: 'peasant', mats: ['iron'], favWishes: ['durable', 'fast'] },
-    { id: 'farmer', name: 'Talollinen', minRep: 5, items: ['nails', 'horseshoe', 'axe', 'shovel', 'sickle', 'candle'],
+    { id: 'farmer', name: 'Talollinen', minRep: 5, items: ['nails', 'horseshoe', 'axe', 'shovel', 'sickle', 'candle', 'cauldron'],
       budget: 1.1, patience: 0.95, toughness: 0.45, wishChance: 0.35, matChance: 0.1, repairChance: 0.3,
       blueprintChance: 0.08,
       names: ['Antti', 'Riitta', 'Jaakko', 'Maija', 'Tuomas', 'Kerttu', 'Lauri', 'Helka', 'Martti', 'Saara'],
       style: 'farmer', mats: ['iron', 'steel'], favWishes: ['durable', 'fast', 'sharp'] },
-    { id: 'merchant', name: 'Kauppias', minRep: 15, items: ['nails', 'horseshoe', 'axe', 'sword', 'key', 'hinge', 'candle', 'ring', 'dagger'],
+    { id: 'merchant', name: 'Kauppias', minRep: 15, items: ['nails', 'horseshoe', 'axe', 'sword', 'key', 'hinge', 'candle', 'ring', 'dagger', 'cauldron', 'bell', 'medallion'],
       budget: 1.3, patience: 0.8, toughness: 0.7, wishChance: 0.45, matChance: 0.35, repairChance: 0.15,
       blueprintChance: 0.15,
       names: ['Henrik', 'Margareta', 'Klaus', 'Agneta', 'Pietari', 'Brita', 'Hannu', 'Ulrika', 'Didrik', 'Gertrud'],
@@ -815,12 +913,12 @@
       blueprintChance: 0.08,
       names: ['Erkki', 'Sigfrid', 'Mikko', 'Ragnar', 'Jussi', 'Eino', 'Sven', 'Kustaa'],
       style: 'guard', mats: ['steel', 'iron'], favWishes: ['durable', 'sharp'] },
-    { id: 'knight', name: 'Ritari', minRep: 50, items: ['sword', 'axe', 'horseshoe', 'helmet', 'mail', 'spurs', 'knightsword', 'waraxe', 'tourneyhelm'],
+    { id: 'knight', name: 'Ritari', minRep: 50, items: ['sword', 'axe', 'horseshoe', 'helmet', 'mail', 'spurs', 'knightsword', 'waraxe', 'tourneyhelm', 'medallion'],
       budget: 1.6, patience: 0.7, toughness: 0.35, wishChance: 0.65, matChance: 0.5, repairChance: 0.3,
       blueprintChance: 0.12,
-      names: ['Herra Arvid', 'Herra Torkel', 'Herra Knut', 'Herra Sten', 'Rouva Kristina', 'Herra Måns', 'Rouva Ingeborg'],
+      names: ['Herra Arvid', 'Herra Torkel', 'Herra Knut', 'Herra Sten', 'Herra Måns', 'Herra Bo', 'Herra Bengt'],
       style: 'knight', mats: ['steel', 'silver', 'damascus'], favWishes: ['sharp', 'durable', 'light'] },
-    { id: 'noble', name: 'Aatelinen', minRep: 75, items: ['sword', 'axe', 'horseshoe', 'ring', 'spurs', 'knightsword', 'tourneyhelm', 'candle'],
+    { id: 'noble', name: 'Aatelinen', minRep: 75, items: ['sword', 'axe', 'horseshoe', 'ring', 'spurs', 'knightsword', 'tourneyhelm', 'candle', 'bell', 'medallion', 'candelabra'],
       budget: 2.1, patience: 0.6, toughness: 0.3, wishChance: 0.8, matChance: 0.7, repairChance: 0.1,
       blueprintChance: 0.14,
       names: ['Kreivi Ulfsson', 'Kreivitär Elin', 'Vapaaherra Gyllen', 'Herttuatar Sofia', 'Paroni Leijona', 'Kreivi Hornsköld'],
@@ -1528,7 +1626,7 @@
   const STAGE_NAMES = {
     material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
     grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
-    engrave: 'Kaiverrus', gemset: 'Jalokivet', hilt: 'Kahva', polish: 'Sinistys',
+    engrave: 'Kaiverrus', gemset: 'Jalokivet', hilt: 'Kahva', polish: 'Sinistys', cast: 'Valaminen',
   };
 
   const RECIPE_GROUP_ORDER = ['arki', 'ase', 'varuste', 'koriste', 'seos'];
@@ -1561,7 +1659,7 @@
   }
 
   // Korjauksessa säilytettävät vaiheet (esineen omassa järjestyksessä).
-  const REPAIR_STAGES = ['heat', 'hammer', 'shape', 'quench', 'rivet'];
+  const REPAIR_STAGES = ['heat', 'hammer', 'shape', 'quench', 'rivet', 'cast'];
 
   // Takomisketju. Uusi työ: ['material', ...]; korjaus ilman materiaalivaihetta.
   function stagesFor(itemId, matId, repair) {

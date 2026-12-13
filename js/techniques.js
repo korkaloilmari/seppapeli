@@ -1,5 +1,5 @@
-// Sepän paja - uudet takomistavat (laajennus 2, 4 & 6).
-// Rekisteröi kahdeksan takomisvaihetta S.forgeKit.register():lla latausvaiheessa:
+// Sepän paja - uudet takomistavat (laajennus 2, 4, 6 & 8).
+// Rekisteröi yhdeksän takomisvaihetta S.forgeKit.register():lla latausvaiheessa:
 //   weld    Takohitsaus            juoksute saumaan, hitsauslämpö (ahjo + reheatMark), nopeat tarkat lyönnit
 //   fold    Kerrostus              taivutus kaaressa, hitsausrytmi, venytys; 2-4 kierrosta, kerrokset tuplaantuvat
 //   dish    Kupuntaonta            pyöreä levy ylhäältä, syvyyskartta, spiraali ulkoa sisään, sivuprofiili
@@ -8,6 +8,7 @@
 //   gemset  Jalokivien istutus     5 jalokiveä kruunuun: asettelu tärinässä + 4 kultakynnen taivutus paineella
 //   hilt    Kahvan kiinnitys       materiaalivalinta, kahvan suoristus keskilinjaan, 3 ajoitettua kiilalyöntiä
 //   polish  Lämpösinistys          10 vyöhykkeen kiillotus kiillotusnahalla + teräksen lämpösinistys hiilipannulla
+//   cast    Valaminen              upokkaan kallistus + kaatovirtaus savimuottiin + savimuotin murtaminen
 // F:stä luetaan vain item, itemId, mat, matId, h, t, units, repair, flaws, scores, reheat, uiOn,
 // order; kirjoitetaan vain F.h, F.hiltMat ja F.polishTint. Kaikki muu kulkee S.forgeKitin kautta.
 (() => {
@@ -3324,9 +3325,514 @@
   };
 
   // =====================================================================
+  // 9. VALAMINEN
+  // =====================================================================
+  const CAST_HELP = {
+    pour: ['Pidä hiiri pelialueella tai Välilyönti pohjassa kallistaaksesi hehkuvaa upokasta. Pidä virtausnopeus vihreällä alueella (42-64%) ja täytä muotti tasan 100% viivaan.',
+      'Hiiri / Välilyönti pohjassa: kaada | Päästä irti: vähennä | Enter: lopeta (>= 50%) | Esc: luovu'],
+    break: ['Murra savimuotti ympäriltä kahdella klikkauksella tai Välilyönnillä paljastaaksesi hehkuvan valetun esineen.',
+      'Klikkaus / Välilyönti: murra savimuotti | Esc: luovu'],
+  };
+  const CLAY_COLS = ['#8f5b42', '#7a4c36', '#633b28', '#b07a5a', '#4a2a1c'];
+  const CAST = {
+    key: 'cast', label: 'Valaminen', short: 'Valu', station: 'forge', needsHeat: false,
+    get help() { return CAST_HELP[this.sub] || CAST_HELP.pour; },
+    enter() {
+      this.ended = false; this.endT = -1;
+      this.sub = 'pour';
+      const si = shapeInfo();
+      const cs = clamp(Math.floor(Math.min(248 / si.W, 86 / si.H)), 4, 10);
+      const pw = si.W * cs, ph = si.H * cs;
+      const gx = Math.round(258 - pw / 2), gy = Math.round(220 - ph / 2);
+      const mx = Math.max(76, gx - 22);
+      const mw = Math.min(440 - mx, pw + (gx - mx) * 2);
+      const my = Math.min(156, gy - 18);
+      const mh = (gy + ph + 14) - my;
+      // Etsi ylin ontelosolu keskikohdan läheltä suppilokanavan kytkemiseksi
+      let topRow = 0;
+      const midCol = Math.floor(si.W / 2);
+      outer: for (let r = 0; r < si.H; r++) {
+        for (let dx = 0; dx <= Math.max(2, Math.floor(si.W / 4)); dx++) {
+          if (si.has(midCol + dx, r) || si.has(midCol - dx, r)) { topRow = r; break outer; }
+        }
+      }
+      this.L = { si, cs, gx, gy, pw, ph, mx, my, mw, mh, sprueEndY: gy + topRow * cs + Math.ceil(cs / 2) };
+      this.tilt = 0;
+      this.flow = 0;
+      this.fill = 0;
+      this.fillRate = 0.315; // ~6.0 s täyttö vihreällä keskinopeudella (0.53)
+      this.started = false;
+      this.reachedGreen = false;
+      this.startRampT = 0;
+      this.pourT = 0;
+      this.greenT = 0;
+      this.bubbleT = 0;
+      this.coldT = 0;
+      this.flawBubble = false;
+      this.flawCold = false;
+      this.flawOver = false;
+      this.flawShort = false;
+      this.pourSfx = 0;
+      this.breakHits = 0;
+      this.breakDone = false;
+      this.revealT = 0;
+      this.finalScore = 0;
+      this.finalNotes = [];
+      this.waitRelease = held() || keyHeld('Space');
+      this.last = null; this.lastT = 9;
+    },
+    spoutPos() {
+      const pivX = 196, pivY = 98;
+      const ang = this.tilt * 1.15;
+      const c = Math.cos(ang), s = Math.sin(ang);
+      return { x: pivX + 23 * c + 17 * s, y: pivY + 23 * s - 17 * c, pivX, pivY, ang, c, s };
+    },
+    update(dt) {
+      if (this.ended) return;
+      this.lastT += dt;
+      if (this.endT >= 0) {
+        this.revealT += dt;
+        this.endT -= dt;
+        if (this.endT < 0) this.finish();
+        return;
+      }
+      if (this.waitRelease) {
+        if (!held() && !keyHeld('Space')) this.waitRelease = false;
+        else {
+          if (this.sub === 'break') this.tilt = Math.max(0, this.tilt - 1.4 * dt);
+          return;
+        }
+      }
+      if (this.sub === 'pour') this.updPour(dt);
+      else this.updBreak(dt);
+    },
+    updPour(dt) {
+      const pouring = (held() && inArea()) || keyHeld('Space');
+      this.tilt = clamp(this.tilt + (pouring ? 0.85 : -1.05) * dt, 0, 1);
+      const flow = clamp((this.tilt - 0.12) / 0.88, 0, 1);
+      this.flow = flow;
+      this.pourSfx = Math.max(0, this.pourSfx - dt);
+
+      if (flow > 0.02) {
+        this.started = true;
+        if (flow >= 0.42 && flow <= 0.64) this.reachedGreen = true;
+        if (!this.reachedGreen && pouring) this.startRampT += dt;
+
+        const rampingUp = !this.reachedGreen && pouring && flow < 0.42 && this.startRampT <= 0.55;
+        const rampingDown = this.fill >= 0.92 && !pouring && flow < 0.42;
+        if (!rampingUp && !rampingDown) {
+          this.pourT += dt;
+          if (flow >= 0.42 && flow <= 0.64) this.greenT += dt;
+          else if (flow >= 0.36 && flow <= 0.68) this.greenT += dt * 0.45;
+        }
+
+        // Virtaustarkistus
+        if (flow > 0.68) {
+          this.bubbleT += dt;
+          if (Math.random() < dt * 28) {
+            const surfY = this.L.gy + this.L.ph - clamp(this.fill, 0, 1) * this.L.ph;
+            spawn({ x: 258 + rnd(-10, 10), y: surfY + rnd(-3, 2), vx: rnd(-48, 48), vy: rnd(-65, -20), life: rnd(0.22, 0.48), color: pick(WSPARKS.concat(SPARKS)), size: 1, gravity: 180 });
+          }
+          if (this.bubbleT > 0.7 && !this.flawBubble) {
+            this.flawBubble = true;
+            addFlaw('Ilmakuplia valussa', 258, 178);
+            floatT('Ilmakuplia valussa!', 258, 126, '#ff7a4a');
+            setLast(this, 'Ilmakuplia!', '#ff7a4a');
+            shake(1.5);
+          }
+        } else if (flow < 0.36) {
+          this.coldT += dt;
+          if (this.coldT > 0.9 && !this.flawCold) {
+            this.flawCold = true;
+            addFlaw('Kylmäsauma valussa', 258, 194);
+            floatT('Kylmäsauma valussa!', 258, 126, '#8ab4ff');
+            setLast(this, 'Kylmäsauma!', '#8ab4ff');
+          }
+        }
+
+        // Täyttö
+        this.fill = clamp(this.fill + flow * this.fillRate * dt, 0, 1.18);
+
+        // Ylivuoto
+        if (this.fill >= 1.07 && !this.flawOver) {
+          this.flawOver = true;
+          addFlaw('Ylivuoto valussa', 258, 150);
+          floatT('Ylivuoto valussa!', 258, 118, '#ff5a4a');
+          setLast(this, 'Ylivuoto!', '#ff5a4a');
+          sfx('sizzle', { vol: 0.5 });
+          shake(2);
+        }
+        if (this.fill >= 1.07 && Math.random() < dt * 36) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          spawn({ x: 258 + side * rnd(10, 22), y: this.L.my + rnd(-2, 4), vx: side * rnd(24, 65), vy: rnd(-40, 10), life: rnd(0.3, 0.55), color: pick(SPARKS), size: 2, gravity: 220 });
+        }
+
+        // Kipinöitä ja roiskeita kaadon aikana
+        if (Math.random() < dt * (10 + flow * 22)) {
+          spawn({ x: 258 + rnd(-5, 5), y: this.L.my + rnd(-2, 4), vx: rnd(-28, 28), vy: rnd(-45, -10), life: rnd(0.22, 0.45), color: pick(SPARKS), size: 1, gravity: 170 });
+        }
+        if (flow > 0.05 && this.pourSfx <= 0) {
+          sfx('pour', { vol: clamp(0.18 + flow * 0.30, 0.18, 0.48), pitch: clamp(0.84 + flow * 0.34, 0.82, 1.22) });
+          this.pourSfx = 0.34;
+        }
+      }
+
+      // Kaadon päättyminen
+      if ((this.fill >= 0.95 && this.tilt < 0.08) || this.fill >= 1.15) {
+        this.toBreak(false);
+        return;
+      }
+      if (enterKey() && this.fill >= 0.5) {
+        this.toBreak(true);
+      }
+    },
+    toBreak(manual) {
+      if (this.sub !== 'pour') return;
+      if (this.fill < 0.92 && !this.flawShort) {
+        this.flawShort = true;
+        addFlaw('Vajaa valu', 258, 178);
+        floatT('Vajaa valu!', 258, 126, '#ff9a4a');
+        setLast(this, 'Vajaa valu!', '#ff9a4a');
+      } else if (!manual && Math.abs(this.fill - 1.0) <= 0.02) {
+        floatT('Tarkka täyttö!', 258, 124, '#9fe07a');
+        setLast(this, 'Tarkka!', '#9fe07a');
+      }
+      this.sub = 'break';
+      this.flow = 0;
+      this.waitRelease = true;
+    },
+    updBreak(dt) {
+      this.tilt = Math.max(0, this.tilt - 1.6 * dt);
+      if (this.breakDone) return;
+      if ((clicked() && inArea()) || key('Space')) {
+        this.breakHits++;
+        sfx('moldBreak');
+        shake(2);
+        const L = this.L;
+        const cy = L.my + L.mh * 0.5;
+        burst(258, cy, this.breakHits === 1 ? 18 : 34, { colors: CLAY_COLS, speed: this.breakHits === 1 ? 115 : 170, life: 0.65, gravity: 240 });
+        if (this.breakHits === 1) {
+          floatT('Muotti halkeaa!', 258, 132, '#ffd27a');
+          setLast(this, 'Halkeaa!', '#ffd27a');
+        } else {
+          this.breakDone = true;
+          this.revealT = 0;
+          burst(258, cy, 18, { colors: SPARKS, speed: 120, life: 0.55, gravity: 90 });
+          this.computeScore();
+          const s = this.finalScore;
+          const msg = s >= 98 ? 'Täydellinen valu!' : s >= 80 ? 'Hieno valu!' : s >= 55 ? 'Kelpo valu' : 'Rosoinen valu';
+          floatT(msg, 258, 118, s >= 98 ? '#ffe08a' : s >= 80 ? '#9fe07a' : '#ffd27a');
+          setLast(this, s + ' p.', scoreCol(s));
+          this.endT = 1.05;
+        }
+      }
+    },
+    computeScore() {
+      const greenRatio = this.pourT > 0.01 ? clamp(this.greenT / this.pourT, 0, 1) : 0;
+      const err = Math.abs(this.fill - 1.0);
+      const fillAcc = err <= 0.02 ? 1 : clamp(1 - (err - 0.02) / 0.25, 0, 1);
+      const anyFlaw = this.flawBubble || this.flawCold || this.flawOver || this.flawShort;
+      let score = greenRatio * 60 + fillAcc * 40;
+      if (anyFlaw) score = Math.min(score, 96);
+      this.finalScore = clamp(Math.round(score), 0, 100);
+      const fl = [];
+      if (this.flawBubble) fl.push('ilmakuplia');
+      if (this.flawCold) fl.push('kylmäsauma');
+      if (this.flawOver) fl.push('ylivuoto');
+      if (this.flawShort) fl.push('vajaa valu');
+      this.finalNotes = [
+        'Vihreä virtaus ' + pct(greenRatio) + ', täyttö ' + Math.round(this.fill * 100) + '%',
+        fl.length ? 'Virheitä: ' + fl.join(', ') : 'Puhdas ja tasainen valu',
+      ];
+    },
+    finish() {
+      if (this.ended) return;
+      if (!this.breakDone) this.computeScore();
+      sfx('whoosh');
+      endPh(this, this.finalScore, this.finalNotes);
+    },
+    drawCrucible() {
+      const sp = this.spoutPos();
+      const { pivX, pivY, c, s } = sp;
+      const t = num(F.t, 0);
+      const meltLevel = -15 + Math.round(clamp(this.fill, 0, 1) * 13);
+      // Piirrä kallistuva upokas ja pihdit pikseligridinä
+      const plot = (lx, ly, col) => {
+        const wx = Math.round(pivX + lx * c - ly * s);
+        const wy = Math.round(pivY + lx * s + ly * c);
+        R(wx, wy, 2, 2, col);
+      };
+      // Pihdit vasemmalla
+      for (let lx = -38; lx <= -14; lx += 2) {
+        plot(lx, -3, '#585862');
+        plot(lx, -1, '#3a3a42');
+      }
+      // Upokkaan runko ja sula metalli sisällä
+      for (let ly = -20; ly <= 14; ly += 2) {
+        const f = (ly + 20) / 34;
+        const hw = Math.round(lerp(15, 10, f));
+        for (let lx = -hw; lx <= hw; lx += 2) {
+          const edge = Math.abs(lx) >= hw - 2 || ly >= 11;
+          let col;
+          if (edge) {
+            col = lx < -hw + 4 ? '#5a4a44' : lx > hw - 4 ? '#2b221e' : '#3e322e';
+          } else if (ly >= meltLevel) {
+            const top = ly <= meltLevel + 2;
+            const sh = Math.sin(t * 9 + lx * 0.4) > 0;
+            col = top ? (sh ? '#fff8c8' : '#ffe070') : ly < 4 ? '#ffae2e' : '#e86a1a';
+          } else {
+            col = '#1e1410';
+          }
+          plot(lx, ly, col);
+        }
+      }
+      // Kaatonokka oikealla ylhäällä
+      for (let lx = 14; lx <= 23; lx += 2) {
+        plot(lx, -14, '#4a3c36');
+        plot(lx, -16, this.flow > 0.02 ? '#ffd858' : '#2e2420');
+        if (this.flow > 0.02) plot(lx, -18, '#fff6c0');
+      }
+      // Hehku upokkaan suulla
+      if (this.sub === 'pour') {
+        R(Math.round(sp.x) - 4, Math.round(sp.y) - 4, 8, 8, 'rgba(255,170,50,0.22)');
+      }
+    },
+    drawStream() {
+      if (this.sub !== 'pour' || this.flow <= 0.01) return;
+      const sp = this.spoutPos();
+      const L = this.L, t = num(F.t, 0);
+      const sx = sp.x, sy = sp.y;
+      const fx = 258, fy = L.my + 4;
+      const w = clamp(Math.round(1 + this.flow * 5), 1, 6);
+      const steps = 28;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const px = lerp(sx, fx, u);
+        const py = lerp(sy, fy, u * u);
+        const wob = Math.sin(u * 14 - t * 26) * (this.flow > 0.68 ? 1.4 : 0.4);
+        R(Math.round(px - w / 2 - 1 + wob), Math.round(py), w + 2, 3, 'rgba(255,140,30,0.45)');
+        R(Math.round(px - w / 2 + wob), Math.round(py), w, 2, this.flow > 0.68 ? '#fff8d4' : '#ffcf48');
+        if (w >= 3) R(Math.round(px - Math.floor(w / 4) + wob), Math.round(py), Math.max(1, w - 2), 2, '#fff8c8');
+      }
+      // Suppilon sisällä alas putoava virta sulan pintaan asti
+      const surfY = Math.min(L.gy + L.ph, L.gy + L.ph - clamp(this.fill, 0, 1) * L.ph);
+      if (surfY > fy) {
+        const sw = Math.max(2, w);
+        R(fx - Math.floor(sw / 2) - 1, fy, sw + 2, Math.round(surfY - fy), 'rgba(255,140,30,0.4)');
+        R(fx - Math.floor(sw / 2), fy, sw, Math.round(surfY - fy), '#ffd858');
+        if (sw >= 3) R(fx, fy, 1, Math.round(surfY - fy), '#fff8d0');
+      }
+    },
+    drawMold() {
+      const L = this.L, si = L.si, cs = L.cs, t = num(F.t, 0);
+      const broken = this.sub === 'break' && this.breakHits >= 2;
+      const fillTop = L.gy + L.ph - clamp(this.fill, 0, 1) * L.ph;
+
+      if (!broken) {
+        // Savimuotin runko (halkaistu poikkileikkaus)
+        R(L.mx - 2, L.my + L.mh - 2, L.mw + 4, 5, 'rgba(0,0,0,0.45)');
+        R(L.mx, L.my, L.mw, L.mh, '#7a4c36');
+        R(L.mx, L.my, L.mw, 3, '#9a664a');
+        R(L.mx, L.my + L.mh - 3, L.mw, 3, '#4a2a1c');
+        // Savipinnan hienovarainen tekstuuri
+        for (let ty = L.my + 4; ty < L.my + L.mh - 4; ty += 6) {
+          for (let tx = L.mx + 4; tx < L.mx + L.mw - 4; tx += 8) {
+            const h = hash2(tx, ty);
+            if (h > 0.65) R(tx, ty, 3, 2, '#8b5940');
+            else if (h < 0.25) R(tx, ty, 3, 2, '#623a27');
+          }
+        }
+        outline(L.mx, L.my, L.mw, L.mh, '#3b2116');
+
+        // Kaatosuppilo ja kanava ylhäällä keskellä
+        for (let r = 0; r < 10; r++) {
+          const hw = Math.round(lerp(13, 4, r / 9));
+          R(258 - hw, L.my + r, hw * 2, 1, '#1a100c');
+        }
+        const spH = Math.max(4, L.sprueEndY - (L.my + 10));
+        R(254, L.my + 10, 8, spH, '#1a100c');
+
+        // Jos täyttö yli 100%, täytä myös suppilokanavaa ja ylivuotoa
+        if (this.fill > 1.0) {
+          const ov = clamp((this.fill - 1.0) / 0.12, 0, 1);
+          const ovH = Math.round((L.gy - L.my) * ov);
+          if (ovH > 0) {
+            R(254, L.gy - ovH, 8, ovH, '#ffbe38');
+            R(256, L.gy - ovH, 4, ovH, '#fff4b8');
+          }
+          if (this.fill >= 1.07) {
+            const spill = Math.round(clamp((this.fill - 1.07) / 0.08, 0.2, 1) * 28);
+            R(258 - 12 - spill, L.my - 2, 24 + spill * 2, 4, '#ff9c28');
+            R(258 - 8 - Math.floor(spill * 0.6), L.my - 2, 16 + Math.floor(spill * 1.2), 2, '#fff2a8');
+          }
+        }
+      } else {
+        // Murrettu savimuotti: savimurusia alareunassa + hehkuva aura esineen ympärillä
+        R(L.gx - 8, L.gy - 8, L.pw + 16, L.ph + 16, 'rgba(255,140,40,' + (0.16 + 0.05 * Math.sin(t * 7)).toFixed(2) + ')');
+        for (let i = 0; i < 18; i++) {
+          const rx = L.mx + Math.round(hash2(i, 3) * (L.mw - 8));
+          const ry = L.my + L.mh - 5 + Math.round(hash2(i, 7) * 5);
+          R(rx, ry, 4 + (i % 4), 2 + (i % 2), CLAY_COLS[i % CLAY_COLS.length]);
+        }
+      }
+
+      // Esineen ontelo ja täyttyvä sula metalli (tai paljastunut valettu esine)
+      for (let y = 0; y < si.H; y++) {
+        for (let x = 0; x < si.W; x++) {
+          if (!si.has(x, y)) continue;
+          const px = L.gx + x * cs, py = L.gy + y * cs;
+          const bevel = !si.has(x, y - 1) ? 1.15 : !si.has(x, y + 1) ? 0.70 : 0.96 - 0.06 * hash2(x, y);
+          if (broken) {
+            if (py + cs > fillTop) {
+              const fy = Math.max(py, Math.floor(fillTop));
+              const fh = (py + cs) - fy;
+              const coolH = clamp(0.84 - this.revealT * 0.12, 0.56, 0.88);
+              R(px, fy, cs, fh, mcol(coolH, bevel));
+              if (!si.has(x, y - 1) && fy === py) R(px, py, cs, 1, '#fff2b0');
+            }
+            continue;
+          }
+          // Tyhjä ontelo
+          R(px, py, cs, cs, !si.has(x, y - 1) ? '#120a08' : '#1d120e');
+          // Sula metalli täyttää alhaalta ylös
+          if (py + cs > fillTop) {
+            const fy = Math.max(py, Math.floor(fillTop));
+            const fh = (py + cs) - fy;
+            const distTop = fy - fillTop;
+            const shimmer = Math.sin(t * 8 + x * 0.6 + y * 0.4) * 0.5 + 0.5;
+            let col;
+            if (distTop < 4) col = shimmer > 0.4 ? '#fff6be' : '#ffe066';
+            else if (distTop < 16) col = shimmer > 0.5 ? '#ffc43d' : '#ffaa2b';
+            else col = bevel > 1 ? '#ff9624' : '#de6218';
+            R(px, fy, cs, fh, col);
+          }
+        }
+      }
+
+      // 1. murtamislyönnin halkeamat savimuotissa
+      if (this.sub === 'break' && this.breakHits === 1) {
+        lineDraw(L.mx + 8, L.my + 4, L.gx + Math.round(L.pw * 0.3), L.gy + 6, '#1a0e0a', 2);
+        lineDraw(L.mx + L.mw - 10, L.my + 8, L.gx + Math.round(L.pw * 0.72), L.gy + Math.round(L.ph * 0.5), '#1a0e0a', 2);
+        lineDraw(L.mx + 14, L.my + L.mh - 4, L.gx + Math.round(L.pw * 0.45), L.gy + L.ph - 4, '#1a0e0a', 2);
+        lineDraw(L.mx + L.mw - 16, L.my + L.mh - 6, L.gx + Math.round(L.pw * 0.6), L.gy + L.ph - 6, '#1a0e0a', 2);
+      }
+
+      // Selkeä 100% täyttöviiva muotin yläosassa kaadon aikana
+      if (this.sub === 'pour') {
+        const err = Math.abs(this.fill - 1.0);
+        const lineCol = this.fill >= 1.07 ? '#ff5a4a' : err <= 0.02 ? '#9fe07a' : this.fill >= 0.95 ? '#ffd27a' : '#f0e6d2';
+        for (let lx = L.mx - 6; lx < L.mx + L.mw + 6; lx += 6) {
+          R(lx, L.gy, 4, 1, lineCol);
+        }
+        R(L.mx - 8, L.gy - 2, 2, 5, lineCol);
+        R(L.mx + L.mw + 6, L.gy - 2, 2, 5, lineCol);
+        const lxTxt = Math.min(444, L.mx + L.mw + 10);
+        txt('100%', lxTxt, L.gy - 3, { align: lxTxt > 426 ? 'right' : 'left', color: lineCol });
+      }
+    },
+    draw() {
+      if (!this.L) return;
+      const t = num(F.t, 0);
+      S.panel(58, 46, 400, 246, 'dark');
+      R(64, 52, 388, 234, '#17100d');
+      outline(64, 52, 388, 234, '#3a2920');
+
+      this.drawMold();
+      this.drawStream();
+      if (this.sub === 'pour' || this.tilt > 0.02) this.drawCrucible();
+
+      // Yläotsikko pelialueella
+      let head = '', hCol = '#ffe08a';
+      if (this.sub === 'pour') {
+        if (!this.started) { head = 'Pidä hiiri / Välilyönti pohjassa kaataaksesi'; }
+        else if (this.fill >= 1.07) { head = 'Ylivuoto! Päästä irti heti!'; hCol = '#ff5a4a'; }
+        else if (this.flow > 0.68) { head = 'Liian nopea virtaus! Päästä hieman irti'; hCol = '#ff7a4a'; }
+        else if (this.flow > 0.02 && this.flow < 0.36) { head = 'Liian hidas! Kallista lisää'; hCol = '#8ab4ff'; }
+        else if (this.flow >= 0.42 && this.flow <= 0.64) { head = 'Hyvä tasainen virtaus!'; hCol = '#9fe07a'; }
+        else if (this.fill >= 0.95) { head = 'Päästä irti päättääksesi kaadon'; hCol = '#ffe08a'; }
+        else { head = 'Pidä virtaus vihreällä alueella'; hCol = '#ffd27a'; }
+      } else if (this.breakDone) {
+        head = 'Valettu esine paljastui!'; hCol = '#9fe07a';
+      } else {
+        head = this.breakHits === 0 ? 'Murra savimuotti (2 klikkausta / Välilyönti)' : 'Vielä yksi lyönti savimuottiin!';
+        hCol = Math.sin(t * 7) > 0 ? '#ffe08a' : '#ffd27a';
+      }
+      txt(head, 258, 58, { align: 'center', color: hCol });
+
+      // Oikea paneeli
+      rightPanel('Valaminen');
+      label('Vaihe', 64);
+      txt(this.sub === 'pour' ? '1/2 Kaato' : '2/2 Muotti', 622, 64, { align: 'right', color: '#ffe08a' });
+      S.bar(480, 74, 142, 5, this.sub === 'pour' ? clamp(this.fill, 0, 1) * 0.5 : 0.5 + (this.breakHits / 2) * 0.5, '#ffd27a');
+
+      // Virtausnopeus-mittari vihreällä ihannealueella (0.42..0.64)
+      label('Virtausnopeus', 88);
+      txt(Math.round(this.flow * 100) + '%', 622, 88, { align: 'right', color: this.flow >= 0.42 && this.flow <= 0.64 ? '#9fe07a' : this.flow > 0.68 ? '#ff5a4a' : '#e8dcc8' });
+      const fx0 = 480, fy0 = 98, fw = 142, fh = 12;
+      R(fx0, fy0, fw, fh, '#140e0c');
+      // Hidas alue (0.02..0.36)
+      R(fx0 + Math.round(0.02 * fw), fy0 + 1, Math.round(0.34 * fw), fh - 2, '#1e283a');
+      // Vihreä ihannealue (0.42..0.64)
+      const gX = fx0 + Math.round(0.42 * fw);
+      const gW = Math.max(2, Math.round((0.64 - 0.42) * fw));
+      R(gX, fy0 + 1, gW, fh - 2, '#2d6e36');
+      // Liian nopea alue (0.68..1.0)
+      const bX = fx0 + Math.round(0.68 * fw);
+      R(bX, fy0 + 1, fx0 + fw - bX - 1, fh - 2, '#62221a');
+      // Nykyinen virtauspalkki ja osoitin
+      const curW = Math.round(clamp(this.flow, 0, 1) * (fw - 2));
+      const fCol = this.flow >= 0.42 && this.flow <= 0.64 ? '#9fe07a' : this.flow > 0.68 ? '#ff6a4a' : this.flow > 0.02 && this.flow < 0.36 ? '#8ab4ff' : '#ffd27a';
+      if (curW > 0) R(fx0 + 1, fy0 + 3, curW, fh - 6, fCol);
+      outline(gX, fy0, gW, fh, '#9fe07a');
+      outline(fx0, fy0, fw, fh, '#5a4638');
+      const ndlX = fx0 + Math.round(clamp(this.flow, 0, 1) * (fw - 2));
+      R(ndlX, fy0 - 2, 2, fh + 4, '#ffffff');
+      const fTxt = this.flow <= 0.02 ? 'Ei virtausta' : this.flow >= 0.42 && this.flow <= 0.64 ? 'Ihannevirtaus' : this.flow > 0.68 ? 'Liian nopea!' : this.flow < 0.36 ? 'Liian hidas!' : 'Lähellä vihreää';
+      txt(fTxt, 480, 114, { color: this.flow <= 0.02 ? '#8a7a60' : fCol });
+
+      // Täyttöaste-mittari (0..100%, merkki 100% kohdalla)
+      label('Täyttöaste', 132);
+      const fillCol = this.fill >= 1.07 ? '#ff5a4a' : Math.abs(this.fill - 1.0) <= 0.02 ? '#9fe07a' : this.fill >= 0.95 ? '#ffd27a' : '#ffae30';
+      txt(Math.round(this.fill * 100) + '%', 622, 132, { align: 'right', color: fillCol });
+      const tx0 = 480, ty0 = 142, tw = 142, th = 12;
+      R(tx0, ty0, tw, th, '#140e0c');
+      const fillW = Math.round(clamp(this.fill / 1.15, 0, 1) * (tw - 2));
+      if (fillW > 0) R(tx0 + 1, ty0 + 2, fillW, th - 4, fillCol);
+      const mark100 = tx0 + Math.round((1.0 / 1.15) * tw);
+      R(mark100, ty0 - 2, 2, th + 4, Math.abs(this.fill - 1.0) <= 0.02 ? '#9fe07a' : '#ffffff');
+      outline(tx0, ty0, tw, th, '#5a4638');
+
+      // Vihreän virtauksen osuus
+      const gr = this.pourT > 0.01 ? clamp(this.greenT / this.pourT, 0, 1) : 1;
+      label('Vihreä kaato', 162);
+      txt(this.started ? pct(gr) : '-', 622, 162, { align: 'right', color: this.started ? scoreCol(gr * 100) : '#8a7a60' });
+
+      // Virheindikaattorit
+      let wy = 180;
+      if (this.flawBubble) { txt('! Ilmakuplia', 480, wy, { color: '#ff7a4a' }); wy += 11; }
+      if (this.flawCold) { txt('! Kylmäsauma', 480, wy, { color: '#8ab4ff' }); wy += 11; }
+      if (this.flawOver) { txt('! Ylivuoto', 480, wy, { color: '#ff5a4a' }); wy += 11; }
+      if (this.flawShort) { txt('! Vajaa valu', 480, wy, { color: '#ff9a4a' }); wy += 11; }
+
+      if (this.last && this.lastT < 1.3) txt(this.last.t, 551, 226, { align: 'center', scale: 2, color: this.last.c });
+
+      if (this.sub === 'pour') {
+        txt('Pidä hiiri / Välilyönti', 480, 246, { color: '#c8b08a' });
+        txt('pohjassa: kallista', 480, 256, { color: '#c8b08a' });
+        if (btn('c_done', 480, 272, 142, 22, 'Lopeta (Enter)', { enabled: this.fill >= 0.5 })) this.toBreak(true);
+      } else {
+        label('Savimuotti', 246);
+        txt(this.breakHits + ' / 2', 622, 246, { align: 'right', color: this.breakHits >= 2 ? '#9fe07a' : '#ffe08a' });
+        txt('Klikkaa / Välilyönti', 480, 260, { color: '#c8b08a' });
+        txt('murtaaksesi muotin.', 480, 270, { color: '#c8b08a' });
+      }
+    },
+  };
+
+  // =====================================================================
   // Rekisteröinti
   // =====================================================================
-  const DEFS = { weld: WELD, fold: FOLD, dish: DISH, rivet: RIVET, engrave: ENGRAVE, gemset: GEMSET, hilt: HILT, polish: POLISH };
+  const DEFS = { weld: WELD, fold: FOLD, dish: DISH, rivet: RIVET, engrave: ENGRAVE, gemset: GEMSET, hilt: HILT, polish: POLISH, cast: CAST };
   for (const k of Object.keys(DEFS)) {
     try { K.register(k, DEFS[k]); } catch (e) { warnOnce('register ' + k, e); }
   }
@@ -3338,6 +3844,8 @@
     ['Puuttuva jalokivi', 16, 5], ['Naarmu istutuksessa', 5, 2],
     ['Löysä kahva', 10, 8], ['Vino varsi', 8, 5], ['Haljennut kahva', 12, 7],
     ['Epätasainen sävy', 8, 2], ['Palanut sinistys', 12, 4], ['Samea pinta', 7, 0],
+    ['Ilmakuplia valussa', 10, 7], ['Kylmäsauma valussa', 12, 8],
+    ['Vajaa valu', 14, 6], ['Ylivuoto valussa', 7, 2],
   ];
   for (const f of FLAWS) call(K.flawPenalty, f);
   const WEIGHTS = [
@@ -3349,6 +3857,7 @@
     ['gemset', 0.30, { beauty: 1.0, durability: 0.35 }],
     ['hilt', 0.18, { durability: 0.45, beauty: 0.55 }],
     ['polish', 0.22, { beauty: 0.90, durability: 0.20 }],
+    ['cast', 0.32, { beauty: 0.70, durability: 0.65 }],
   ];
   for (const w of WEIGHTS) call(K.scoreWeight, w);
 })();

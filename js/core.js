@@ -1075,36 +1075,50 @@ window.S = window.S || {};
     }
     S.rect(px + 12, py + 25, pw - 24, 1, '#5c5650');
 
-    // 1. Päivä
+    // 1. Päivä (vaihto nollaa ja käynnistää koko päivän heti: uudet asiakkaat, tapahtuma, kello 08:00)
+    const refreshDay = (closePanel) => {
+      st.clock = 480;
+      st.event = null;
+      st.today = { earned: 0, served: 0, repStart: Number(st.rep) || 0, log: [], spent: 0, visitors: 0, recipes: 0 };
+      if (st.merchant && typeof st.merchant === 'object') {
+        if (st.merchant.checked === st.day) st.merchant.checked = 0;
+        if (st.merchant.day === st.day) st.merchant.day = 0;
+        st.merchant.due = 0;
+      }
+      if (st.specialsDone && typeof st.specialsDone === 'object') {
+        delete st.specialsDone[st.day];
+      }
+      if (st.day >= 2 && st.tut && typeof st.tut === 'object') st.tut.done = true;
+      if (closePanel) {
+        S.devOpen = false;
+        ui.activeId = null;
+        clearFrameInput();
+      }
+      if (S.scenes && S.scenes.shop) S.setScene('shop', { start: true });
+    };
     const yDay = py + 32;
     S.text('Päivä:', px + 14, yDay + 4, { color: '#d8c8b0' });
     S.text(String(st.day), px + 54, yDay + 4, { color: '#fff4d8' });
     if (S.button('dev_day_m1', px + 130, yDay, 28, 16, '-1', { small: true })) {
       st.day = Math.max(1, Math.round(st.day) - 1);
+      refreshDay(false);
     }
     if (S.button('dev_day_p1', px + 162, yDay, 28, 16, '+1', { small: true })) {
       st.day = Math.round(st.day) + 1;
+      refreshDay(false);
     }
     if (S.button('dev_day_9', px + 194, yDay, 40, 16, 'Pv 9', { small: true })) {
       st.day = 9;
+      refreshDay(false);
     }
     if (S.button('dev_day_10', px + 238, yDay, 116, 16, 'Pv 10 (Kuningas)', { small: true })) {
       st.day = 10;
-      st.clock = 480;
       st.kingChallenge = null;
-      S.floatText('Päivä 10 (Kuningas) asetettu', S.W / 2, py + 24, '#f0c050');
+      refreshDay(false);
+      S.floatText('Päivä 10 (Kuningas) käynnistetty', S.W / 2, py + 24, '#f0c050');
     }
     if (S.button('dev_start_day', px + 358, yDay, 114, 16, 'Käynnistä päivä', { small: true, active: true })) {
-      st.clock = 480;
-      st.today = { earned: 0, served: 0, repStart: Number(st.rep) || 0, log: [], spent: 0, visitors: 0, recipes: 0 };
-      if (st.merchant && typeof st.merchant === 'object') {
-        if (st.merchant.checked === st.day) st.merchant.checked = 0;
-        if (st.merchant.day === st.day) st.merchant.day = 0;
-      }
-      S.devOpen = false;
-      ui.activeId = null;
-      clearFrameInput();
-      if (S.scenes && S.scenes.shop) S.setScene('shop', { start: true });
+      refreshDay(true);
       return;
     }
     if (st.kingChallenge) {
@@ -1128,18 +1142,29 @@ window.S = window.S || {};
       st.money = 0;
     }
 
-    // 3. Maine
+    // 3. Maine (0, -10, +10 ja suorat tähtitasot 1*-5*)
     const yRep = py + 74;
+    const repVal = Math.round(st.rep);
+    const curStars = Math.floor(S.clamp(repVal, 0, 100) / 20);
     S.text('Maine:', px + 14, yRep + 4, { color: '#d8c8b0' });
-    S.text(Math.round(st.rep) + ' / 100', px + 54, yRep + 4, { color: '#9be36a' });
-    if (S.button('dev_rep_m10', px + 130, yRep, 36, 16, '-10', { small: true })) {
-      st.rep = S.clamp(Math.round(st.rep - 10), 0, 100);
+    S.text(repVal + ' / 100', px + 54, yRep + 4, { color: repVal >= 100 ? '#f0c050' : '#9be36a' });
+    if (S.button('dev_rep_0', px + 126, yRep, 24, 16, '0', { small: true })) {
+      st.rep = 0;
     }
-    if (S.button('dev_rep_p10', px + 170, yRep, 36, 16, '+10', { small: true })) {
-      st.rep = S.clamp(Math.round(st.rep + 10), 0, 100);
+    if (S.button('dev_rep_m10', px + 154, yRep, 32, 16, '-10', { small: true })) {
+      st.rep = S.clamp(repVal - 10, 0, 100);
     }
-    if (S.button('dev_rep_max', px + 210, yRep, 38, 16, 'Max', { small: true })) {
-      st.rep = 100;
+    if (S.button('dev_rep_p10', px + 190, yRep, 32, 16, '+10', { small: true })) {
+      st.rep = S.clamp(repVal + 10, 0, 100);
+    }
+    for (let s = 1; s <= 5; s++) {
+      if (S.button('dev_rep_s' + s, px + 228 + (s - 1) * 28, yRep, 25, 16, s + '*', { small: true, active: curStars === s })) {
+        st.rep = s * 20;
+      }
+    }
+    const tierObj = S.data && typeof S.data.repTier === 'function' ? S.data.repTier(st.rep) : null;
+    if (tierObj && tierObj.name) {
+      S.text(tierObj.name, px + pw - 14, yRep + 4, { color: st.rep >= 100 ? '#f0c050' : '#c8b89a', align: 'right' });
     }
 
     S.rect(px + 12, py + 96, pw - 24, 1, '#5c5650');
@@ -1269,6 +1294,11 @@ window.S = window.S || {};
       title: 'Lämpösinistys',
       hl: { x: 52, y: 40, w: 412, h: 260 },
       lines: 'Kiillota ensin pinta tasaiseksi vetämällä nahkaa esineen yli hiiri pohjassa. Valitse sitten tavoitesävy, kuumenna pintaa pitämällä hiirtä tai Välilyöntiä pohjassa ja päästä irti vihreän ikkunan kohdalla ennen kuin sävy palaa.',
+    },
+    forge_cast: {
+      title: 'Valaminen',
+      hl: { x: 52, y: 40, w: 412, h: 260 },
+      lines: 'Kallista upokasta pitämällä hiirtä tai Välilyöntiä pohjassa. Pidä kaatovirtaus vihreällä alueella (liian nopea tekee ilmakuplia, liian hidas kylmäsauman) ja lopeta kaato täyttöviivalla. Murra lopuksi savimuotti klikkaamalla tai Välilyönnillä.',
     },
     shop_haggle: {
       title: 'Tinkiminen',

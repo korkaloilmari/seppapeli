@@ -276,7 +276,7 @@
   const STAGE_NAMES = {
     material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
     grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
-    engrave: 'Kaiverrus', gemset: 'Jalokivet', hilt: 'Kahva', polish: 'Sinistys',
+    engrave: 'Kaiverrus', gemset: 'Jalokivet', hilt: 'Kahva', polish: 'Sinistys', cast: 'Valaminen',
   };
   const GROUPS = [
     { id: 'arki', label: 'Arki' }, { id: 'ase', label: 'Aseet' },
@@ -577,7 +577,14 @@
     if (name === sh.lastName && names.length > 1) name = S.pick(names.filter((n) => n !== sh.lastName));
     sh.lastName = name;
 
-    const look = hasSpr('makeLook') ? safe(() => S.spr.makeLook(type.style || 'peasant'), null) : null;
+    const FEMALE_NAMES = new Set([
+      'Liisa', 'Kaisa', 'Anni', 'Elina', 'Marketta', 'Aino',
+      'Riitta', 'Maija', 'Kerttu', 'Helka', 'Saara',
+      'Margareta', 'Agneta', 'Brita', 'Ulrika', 'Gertrud',
+      'Rouva Kristina', 'Rouva Ingeborg', 'Kreivitär Elin', 'Herttuatar Sofia',
+    ]);
+    const gender = (FEMALE_NAMES.has(name) || /^(Rouva|Kreivitär|Herttuatar)\b/.test(name)) ? 'f' : 'm';
+    const look = hasSpr('makeLook') ? safe(() => S.spr.makeLook(type.style || 'peasant', { gender }), null) : null;
     const customer = { typeId: type.id, type, name, look, patience: 1, mood: 'neutral', warned: false };
     const o = { id: ++sh.seq, customer, item: itemId, material, wish, repair, budget: type.budget || 1 };
     if (blueprint) {
@@ -1193,8 +1200,8 @@
     st.merchant.day = st.day;
     let look = null;
     if (hasSpr('makeLook')) {
-      look = safe(() => S.spr.makeLook('traveler'), null);
-      if (!look || look.style !== 'traveler') look = safe(() => S.spr.makeLook('merchant'), null);
+      look = safe(() => S.spr.makeLook('traveler', { gender: 'm' }), null);
+      if (!look || look.style !== 'traveler') look = safe(() => S.spr.makeLook('merchant', { gender: 'm' }), null);
     }
     const customer = { typeId: 'traveler', type: MERCHANT_TYPE, name: S.pick(MERCHANT_NAMES), look, patience: 1, mood: 'happy', warned: false };
     sh.order = { id: ++sh.seq, merchant: true, customer, offers, item: null, material: null, wish: null, repair: false };

@@ -303,12 +303,16 @@
   // ---------------------------------------------------------------- KAUPPA
   // Ahjon geometria kauppanäkymässä
   const SHOP_FORGE = { x: 472, y: 150, w: 150, fireX: 494, fireW: 108, fireY: 150, cx: 548, cy: 136 };
-  let shopCache = null, shopKey = '', counterCache = null;
-  // laajennus 2: pajan näkyvät työkalupäivitykset (luetaan ajonaikaisesti, S.state voi puuttua)
+  let shopCache = null, shopKey = '', counterCache = null, counterKey = '';
+  // laajennus 2 + mainetasot: pajan ja tiskin näkyvät työkalupäivitykset ja tähtitaso (0..5)
   function shopUpgrades() {
-    const u = S.state && S.state.upgrades;
+    const st = S.state;
+    const u = st && st.upgrades;
     const lv = (k) => { const v = u ? Math.floor(+u[k] || 0) : 0; return clamp(v, 0, 3); };
-    return { tongs: lv('tongs'), coal: lv('coal'), oil: lv('oil'), molds: lv('molds') };
+    const rep = st ? clamp(Math.floor(+st.rep || 0), 0, 100) : 0;
+    const stars = Math.floor(rep / 20);
+    const royal = !!(st && st.royalTitle);
+    return { tongs: lv('tongs'), coal: lv('coal'), oil: lv('oil'), molds: lv('molds'), stars, royal };
   }
 
   function buildShop(U) {
@@ -392,8 +396,12 @@
     // kivinen ylityskaari oven päällä + onnenhevosenkenkä
     R(c, dx - 10, dy - 16, dw + 20, 7, P.s3); R(c, dx - 10, dy - 16, dw + 20, 1, P.s5); R(c, dx - 10, dy - 10, dw + 20, 1, P.s0);
     for (let i = 0; i < 4; i++) R(c, dx - 2 + i * 22, dy - 16, 1, 7, P.s0);
-    // pieni hevosenkenkä oven päällä onnea tuomassa
-    R(c, dx + 29, dy - 14, 2, 5, P.m3); R(c, dx + 35, dy - 14, 2, 5, P.m3); R(c, dx + 30, dy - 10, 6, 2, P.m2);
+    // pieni hevosenkenkä oven päällä onnea tuomassa (5 tähteä / kruunuseppä -> kultainen!)
+    const goldShoe = (U.stars >= 5 || U.royal);
+    R(c, dx + 29, dy - 14, 2, 5, goldShoe ? P.gold : P.m3);
+    R(c, dx + 35, dy - 14, 2, 5, goldShoe ? P.gold : P.m3);
+    R(c, dx + 30, dy - 10, 6, 2, goldShoe ? P.goldD : P.m2);
+    if (goldShoe) { R(c, dx + 29, dy - 14, 1, 3, '#fff6b8'); R(c, dx + 35, dy - 14, 1, 3, '#fff6b8'); }
     R(c, dx - 7, dy - 9, dw + 14, dh + 9, P.w1);
     outside(c, dx, dy, dw, dh, 170);
     // kadun toisella puolella ristikkotalo (rikkaampi julkisivu)
@@ -517,12 +525,79 @@
     // hehku – staattinen pohjasävy
     c.globalAlpha = 1;
     c.drawImage(glowCanvas(190, P.f2, 0.16, 6), F.cx - 190, F.cy - 190);
+
+    // --- Maineen mukainen pajan visuaalinen kehitys (2–5 tähteä) ---
+    const stars = U.stars || 0;
+    const royal = !!U.royal;
+    // 2 tähteä: kudottu kynnysmatto ovella + seinäkynttelikkö vasemmalla
+    if (stars >= 2) {
+      // Kynnysmatto oviaukon edessä (x 148..220, y 234..248)
+      R(c, 148, 234, 72, 14, '#5a2420');
+      R(c, 150, 236, 68, 10, '#783228');
+      R(c, 148, 234, 72, 1, '#9c5238');
+      R(c, 148, 247, 72, 1, '#341210');
+      for (let rx = 154; rx < 216; rx += 8) R(c, rx, 238, 4, 6, '#c89a48');
+      // Pieni rautainen kynttelikkö vasemmassa pylväässä (x 14..28, y 52)
+      R(c, 12, 54, 14, 2, P.m1); R(c, 12, 54, 14, 1, P.m3);
+      R(c, 17, 48, 3, 6, P.cream); R(c, 22, 49, 3, 5, P.cream);
+    }
+    // 3 tähteä: mestarimiekka työkalutelineen yläpuolella + vaakunakilpi ikkunan alla
+    if (stars >= 3) {
+      // Miekka seinätelineessä (x 258..410, y 34..62)
+      R(c, 286, 48, 4, 6, P.w2); R(c, 382, 48, 4, 6, P.w2);
+      const swId = stars >= 4 ? 'knightsword' : 'sword';
+      const swMat = (stars >= 5 || royal) ? 'gold' : stars >= 4 ? 'damascus' : 'steel';
+      drawItem(c, swId, swMat, 334, 49, { scale: 1.2, quality: 100 });
+      // Puinen rautavahvisteinen kilpi seinällä ikkunan alla (x 64..100, y 162..204)
+      const sx = 68, sy = 162;
+      R(c, sx, sy, 28, 26, '#281810');
+      R(c, sx + 2, sy + 2, 24, 22, stars >= 4 ? '#6e1e2a' : '#2d4664');
+      for (let r = 0; r < 10; r++) {
+        R(c, sx + 2 + r, sy + 26 + r, 24 - r * 2, 1, '#281810');
+        if (20 - r * 2 > 0) R(c, sx + 4 + r, sy + 26 + r, 20 - r * 2, 1, stars >= 4 ? '#6e1e2a' : '#2d4664');
+      }
+      // Risti / kultaraita kilvessä
+      const sCol = stars >= 4 ? P.gold : P.m4;
+      R(c, sx + 12, sy + 3, 4, 28, sCol);
+      R(c, sx + 3, sy + 12, 22, 4, sCol);
+      R(c, sx + 13, sy + 13, 2, 2, '#fff4b8');
+    }
+    // 4 tähteä: killan viiri oven päällä + kultaniitit ahjon huuvan pannassa
+    if (stars >= 4) {
+      // Purppuranpunainen & kultareunainen killan viiri oven päällä (x 162..204, y 32..68)
+      const bx = 164, by = 32;
+      R(c, bx - 4, by, 46, 3, P.goldD); R(c, bx - 4, by, 46, 1, '#fff0a4');
+      R(c, bx, by + 3, 38, 28, '#6d1624');
+      R(c, bx + 2, by + 5, 34, 24, '#861e2e');
+      R(c, bx, by + 3, 2, 28, P.gold); R(c, bx + 36, by + 3, 2, 28, P.gold);
+      // Viirin kolmiokärki
+      for (let r = 0; r < 8; r++) {
+        R(c, bx + r * 2, by + 31 + r, 38 - r * 4, 1, r === 7 ? P.gold : '#6d1624');
+      }
+      // Kultainen alasin- / kruunutunnus viirissä
+      if (stars >= 5 || royal) {
+        drawIcon(c, 'crown', bx + 14, by + 11, 1);
+      } else {
+        drawIcon(c, 'hammer', bx + 14, by + 11, 1);
+      }
+      // Kultaniitit ahjon huuvassa
+      for (let rx = F.cx - 48; rx <= F.cx + 48; rx += 16) {
+        R(c, rx, 75, 2, 2, P.gold);
+        R(c, rx, 75, 1, 1, '#fff2b0');
+      }
+    }
+    // 5 tähteä tai Kuninkaan kruunuseppä: kultainen kruunu ahjon huuvassa + kultaharkkoja hyllyllä
+    if (stars >= 5 || royal) {
+      drawIcon(c, 'crown', F.cx - 9, 46, 2);
+      drawIngot(c, 'gold', 300, 156, 0, 2);
+    }
+
     shopCache = cv;
   }
 
   function drawShopBG(ctx, t = 0) {
     const U = shopUpgrades();
-    const key = '' + U.tongs + U.coal + U.oil + U.molds;
+    const key = '' + U.tongs + U.coal + U.oil + U.molds + '|' + U.stars + (U.royal ? 'R' : '');
     if (!shopCache || key !== shopKey) { buildShop(U); shopKey = key; }
     ctx.drawImage(shopCache, 0, 0);
     const F = SHOP_FORGE;
@@ -541,6 +616,22 @@
     R(ctx, 244, 60, 4, 6, 'rgba(255,165,60,' + (0.45 * lf).toFixed(2) + ')');
     R(ctx, 245, 62, 2, 3, P.f4); R(ctx, 245, 61, 1, 2, '#fff7cc');
     R(ctx, 242, 67, 8, 2, P.m1);
+    // 2+ tähteä: palavat kynttilät vasemmassa kynttelikössä ja ikkunalaudalla
+    if (U.stars >= 2) {
+      const cf2 = 0.78 + 0.22 * Math.sin(t * 8.3 + 1.1);
+      drawGlow(ctx, 21, 46, 22, P.f3, 0.12 * cf2);
+      R(ctx, 18, 45, 2, 3, P.f3); R(ctx, 18, 44, 1, 2, '#fff6c4');
+      R(ctx, 23, 46, 2, 3, P.f3); R(ctx, 23, 45, 1, 2, '#fff6c4');
+      // ikkunalaudan kynttilä syttyy
+      drawGlow(ctx, 112, 126, 16, P.f3, 0.10 * cf2);
+      R(ctx, 111, 125, 2, 3, P.f3); R(ctx, 111, 124, 1, 2, '#fff6c4');
+    }
+    // 5 tähteä / kruunuseppä: hieno kultainen kimallus oven päällä ja kruunussa
+    if (U.stars >= 5 || U.royal) {
+      const sp = Math.sin(t * 3.5);
+      if (sp > 0.72) R(ctx, 182, 79, 2, 2, '#fff8c8');
+      if (sp < -0.72) R(ctx, F.cx, 50, 2, 2, '#fff8c8');
+    }
     // pölyhiukkasia ikkunan valossa
     for (let i = 0; i < 8; i++) {
       const ph = (t * 0.05 + hash(i, 77)) % 1;
@@ -550,7 +641,10 @@
     }
   }
 
-  function buildCounter() {
+  function buildCounter(U) {
+    U = U || {};
+    const stars = U.stars || 0;
+    const royal = !!U.royal;
     const [cv, c] = mk(640, 105);
     // 1. Tukeva tamminen pöytälevy y 255..269 (paikallinen 0..14)
     R(c, 0, 0, 640, 12, P.w4);
@@ -568,14 +662,29 @@
     R(c, 0, 14, 640, 2, P.w0);
     R(c, 0, 16, 640, 2, P.k0);
 
-    // Nahkainen esittelyalusta keskellä (x 268..392, y 1..11) taotuille esineille
-    R(c, 268, 1, 124, 10, '#3a2216');
-    R(c, 269, 2, 122, 8, '#4a2b1c');
-    R(c, 268, 1, 124, 1, '#68402a');
-    R(c, 268, 10, 124, 1, '#24130b');
-    for (let sx = 272; sx < 389; sx += 4) {
-      R(c, sx, 2, 2, 1, '#9c7848');
-      R(c, sx, 9, 2, 1, '#7a5a34');
+    // Esittelyalusta keskellä (x 268..392, y 1..11): 0-2 tähteä nahka, 3-4 samettiliina, 5 kuninkaallinen kultareunainen sametti
+    if (stars >= 3) {
+      const clothD = (stars >= 5 || royal) ? '#4c1438' : '#5c1824';
+      const clothL = (stars >= 5 || royal) ? '#6e1e50' : '#7e2434';
+      const trim = (stars >= 5 || royal) ? '#ffd860' : P.gold;
+      R(c, 266, 1, 128, 10, clothD);
+      R(c, 268, 2, 124, 8, clothL);
+      R(c, 266, 1, 128, 1, trim);
+      R(c, 266, 10, 128, 1, trim);
+      // tiskin etureunan yli roikkuva liinan helma + tupsut
+      R(c, 272, 12, 116, 12, clothD);
+      R(c, 274, 12, 112, 10, clothL);
+      R(c, 272, 23, 116, 1, trim);
+      for (let tx = 276; tx < 386; tx += 10) R(c, tx, 24, 2, 3, trim);
+    } else {
+      R(c, 268, 1, 124, 10, '#3a2216');
+      R(c, 269, 2, 122, 8, '#4a2b1c');
+      R(c, 268, 1, 124, 1, '#68402a');
+      R(c, 268, 10, 124, 1, '#24130b');
+      for (let sx = 272; sx < 389; sx += 4) {
+        R(c, sx, 2, 2, 1, '#9c7848');
+        R(c, sx, 9, 2, 1, '#7a5a34');
+      }
     }
 
     // 2. Kehystetyt tammipeilit etupaneelissa (4 juhlavaa peilikenttää + pystypilarit)
@@ -602,6 +711,12 @@
         R(c, cx, cy, 6, 6, P.m1); R(c, cx, cy, 6, 1, P.m3);
         R(c, cx + 2, cy + 2, 2, 2, P.goldD); R(c, cx + 2, cy + 2, 1, 1, P.gold);
       }
+      // 4+ tähteä: messinkinen koristemedaljonki jokaisen peilikentän keskellä
+      if (stars >= 4) {
+        const mx = px + Math.floor(pw / 2) - 5, my = 50;
+        R(c, mx + 2, my, 6, 10, P.goldD); R(c, mx, my + 2, 10, 6, P.goldD);
+        R(c, mx + 2, my + 2, 6, 6, P.gold); R(c, mx + 3, my + 3, 3, 3, '#fff0a4');
+      }
     }
     // paksut pystypilarit peilien välissä
     for (const sx of [0, 162, 314, 466, 622]) {
@@ -617,14 +732,33 @@
     vshade(c, 0, 18, 640, 26, P.k0, 0.50, 0);
     vshade(c, 0, 76, 640, 29, P.k0, 0, 0.45);
 
-    // Takorautaiset vaakavanteet niitteineen
+    // Takorautaiset vaakavanteet niitteineen (4+ tähteä: kultaniitit)
     for (const by of [20, 86]) {
       R(c, 0, by, 640, 4, P.m1); R(c, 0, by, 640, 1, P.m3); R(c, 0, by + 3, 640, 1, P.m0);
-      for (let x = 8; x < 640; x += 32) { R(c, x, by + 1, 2, 2, P.m4); R(c, x + 1, by + 2, 1, 1, P.m0); }
+      for (let x = 8; x < 640; x += 32) {
+        R(c, x, by + 1, 2, 2, stars >= 4 ? P.gold : P.m4);
+        R(c, x + 1, by + 2, 1, 1, P.m0);
+      }
     }
-    // Pieni taottu hevosenkenkä-tunnus keskimmäisen pilarin yläosassa
-    R(c, 316, 48, 2, 8, P.m3); R(c, 322, 48, 2, 8, P.m3); R(c, 317, 55, 6, 2, P.m2);
-    R(c, 316, 48, 1, 7, P.m4); R(c, 322, 48, 1, 7, P.m4);
+    // 3+ tähteä: samettiliinan helma piirretään vielä yläriman päälle siististi
+    if (stars >= 3) {
+      const clothD = (stars >= 5 || royal) ? '#4c1438' : '#5c1824';
+      const clothL = (stars >= 5 || royal) ? '#6e1e50' : '#7e2434';
+      const trim = (stars >= 5 || royal) ? '#ffd860' : P.gold;
+      R(c, 272, 13, 116, 13, clothD);
+      R(c, 274, 13, 112, 11, clothL);
+      R(c, 272, 25, 116, 1, trim);
+      for (let tx = 276; tx < 386; tx += 10) R(c, tx, 26, 2, 3, trim);
+    }
+
+    // Pieni taottu tunnus keskimmäisen pilarin yläosassa (5 tähteä / kruunuseppä -> kultainen kruunu & hevosenkenkä)
+    if (stars >= 5 || royal) {
+      drawIcon(c, 'crown', 316, 44, 1);
+      R(c, 316, 56, 2, 7, P.gold); R(c, 322, 56, 2, 7, P.gold); R(c, 317, 62, 6, 2, P.goldD);
+    } else {
+      R(c, 316, 48, 2, 8, P.m3); R(c, 322, 48, 2, 8, P.m3); R(c, 317, 55, 6, 2, P.m2);
+      R(c, 316, 48, 1, 7, P.m4); R(c, 322, 48, 1, 7, P.m4);
+    }
 
     // 3. Tiskin esineet (vain laidoilla, keskiosa 100% vapaa asiakkaalle ja esineelle)
     // Vasen reuna: sorvattu kolikkokulho täynnä kulta- ja hopeakolikoita + irtokolikoita
@@ -633,9 +767,18 @@
     R(c, 28, 2, 5, 2, P.gold); R(c, 29, 2, 2, 1, '#fff0a4');
     R(c, 33, 1, 5, 2, P.gold); R(c, 34, 1, 2, 1, '#fff0a4');
     R(c, 38, 2, 5, 2, P.m4); R(c, 42, 3, 4, 2, P.goldD);
-    // pari irtokolikkoa kulhon vieressä
+    // pari irtokolikkoa kulhon vieressä (2+ tähteä: enemmän kolikoita)
     R(c, 53, 8, 4, 2, P.gold); R(c, 54, 8, 2, 1, '#fff0a4');
     R(c, 59, 6, 4, 2, P.m4);
+    if (stars >= 2) {
+      R(c, 55, 5, 4, 2, P.gold); R(c, 56, 5, 2, 1, '#fff0a4');
+      R(c, 16, 7, 4, 2, P.gold); R(c, 17, 7, 2, 1, '#fff0a4');
+    }
+    // 5 tähteä: kultainen pokaali / pikari vasemmalla
+    if (stars >= 5 || royal) {
+      R(c, 90, 8, 9, 2, P.goldD); R(c, 93, 4, 3, 4, P.gold);
+      R(c, 90, 0, 9, 4, P.gold); R(c, 91, 0, 3, 3, '#fff6b8');
+    }
     // Kynttilänjalka vasemmalla (x 72..82; liekki animoitu drawCounterissa)
     R(c, 71, 8, 11, 2, 'rgba(0,0,0,0.35)');
     R(c, 72, 6, 9, 3, P.goldD); R(c, 73, 6, 7, 1, P.gold);
@@ -643,7 +786,7 @@
 
     // Oikea reuna: avoin nahkakantinen tilikirja + kirjanmerkki + mustepullo & sulkakynä
     R(c, 546, 10, 56, 2, 'rgba(0,0,0,0.38)');
-    R(c, 548, 2, 52, 9, P.wine); R(c, 548, 2, 52, 1, '#9c3a48'); R(c, 548, 10, 52, 1, P.wineD);
+    R(c, 548, 2, 52, 9, P.wine); R(c, 548, 2, 52, 1, stars >= 4 ? P.gold : '#9c3a48'); R(c, 548, 10, 52, 1, P.wineD);
     // avoimet pergamenttisivut + tekstiviivat
     R(c, 551, 2, 22, 6, P.cream); R(c, 575, 2, 22, 6, '#e6d4ae');
     R(c, 573, 2, 2, 7, P.wineD); // selkämys
@@ -651,8 +794,8 @@
       R(c, 553, ly, 16, 1, '#9c8668');
       R(c, 577, ly, 15, 1, '#9c8668');
     }
-    // punainen kirjanmerkki roikkuu tiskin etureunan yli
-    R(c, 573, 9, 2, 9, '#b82834'); R(c, 573, 17, 1, 2, '#b82834');
+    // punainen kirjanmerkki roikkuu tiskin etureunan yli (4+ tähteä: kultanauha)
+    R(c, 573, 9, 2, 9, stars >= 4 ? P.gold : '#b82834'); R(c, 573, 17, 1, 2, stars >= 4 ? P.gold : '#b82834');
     // pieni mustepullo & sulkakynä kirjan vieressä
     R(c, 608, 4, 8, 6, P.k1); R(c, 609, 3, 6, 1, P.m3); R(c, 609, 5, 2, 4, '#3a3440');
     R(c, 612, 0, 2, 4, '#e8dcc0'); R(c, 614, 0, 4, 2, '#f7f0de'); R(c, 617, 1, 3, 1, '#d4c4a4');
@@ -660,7 +803,9 @@
   }
   // Tiski piirretään ASIAKKAAN JÄLKEEN (peittää asiakkaan alaosan). Kattaa y 255..360.
   function drawCounter(ctx, t = 0) {
-    if (!counterCache) buildCounter();
+    const U = shopUpgrades();
+    const cKey = '' + U.stars + (U.royal ? 'R' : '');
+    if (!counterCache || cKey !== counterKey) { buildCounter(U); counterKey = cKey; }
     ctx.drawImage(counterCache, 0, 255);
     const g = flick(t);
     const old = ctx.globalAlpha;
@@ -994,8 +1139,8 @@
   const EYE_L = [HX + 7, HY + 16], EYE_R = [HX + 21, HY + 16];
   const STYLES = ['peasant', 'farmer', 'merchant', 'guard', 'knight', 'noble', 'traveler', 'king', 'royalGuard', 'courier', 'joustKnight', 'abbot', 'marshal'];
   const SKINS = [
-    ['#a3684c', '#d29a76', '#ecc09c'], ['#8f5a40', '#bd8260', '#d9a37c'], ['#6a3e28', '#93603f', '#b17a52'],
-    ['#4e2c1c', '#70462c', '#8c5c3a'], ['#b07a62', '#e2ae90', '#f6d0b4'], ['#9a6a4a', '#c99a6c', '#e2b98a'],
+    ['#a3684c', '#d29a76', '#ecc09c'], ['#966048', '#c68d6c', '#e2b08e'], ['#b47e68', '#e6b89c', '#fae0ca'],
+    ['#a86a56', '#d89880', '#f0bea6'], ['#b07a62', '#e2ae90', '#f6d0b4'], ['#9a6a4a', '#c99a6c', '#e2b98a'],
   ];
   const HAIRS = ['#1c1614', '#3b2418', '#5e3a22', '#8a3c1e', '#b88a42', '#d6b468', '#8a8480', '#cdc6bc'];
   const EYES = ['#2a1a12', '#3b2a1a', '#2c4a6a', '#3a5a30', '#4a3a2a'];
@@ -1141,30 +1286,42 @@
         cheeks: false,
       };
     }
-    const hairStyle = pick(['short', 'short', 'bowl', 'long', 'curly', 'bald', 'tied']);
+    const isFemale = !!(opts && opts.gender === 'f');
+    const isMale = !!(opts && opts.gender === 'm');
+    const hairStyle = isFemale
+      ? pick(['long', 'long', 'tied', 'curly'])
+      : isMale
+        ? pick(['short', 'short', 'bowl', 'curly', 'bald', 'tied'])
+        : pick(['short', 'short', 'bowl', 'long', 'curly', 'bald', 'tied']);
     const beardRoll = r();
     let beard = 'none';
-    if (hairStyle !== 'long' || beardRoll < 0.15) beard = beardRoll < 0.4 ? 'none' : pick(['stubble', 'full', 'mustache', 'goatee', 'full']);
+    if (!isFemale && (hairStyle !== 'long' || beardRoll < 0.15)) {
+      beard = beardRoll < 0.35 ? 'none' : pick(['stubble', 'full', 'mustache', 'goatee', 'full']);
+    }
     let cloth = pick(cfg.cloth), cloth2 = pick(cfg.cloth2);
     if (cloth2 === cloth) cloth2 = cfg.cloth2[0];
     const scarf = pick(SCARVES);
     let scarf2 = pick(['#f4e9d8', '#e0b440', '#2b2b31', '#3a7ac0', '#c0303a']);
     if (scarf2 === scarf) scarf2 = '#f4e9d8';
+    const hatPool = isFemale && style === 'peasant' ? ['coif', 'coif', 'none']
+      : isFemale && style === 'noble' ? ['circlet', 'circlet', 'plume']
+      : cfg.hats;
     return {
       style, seed,
+      gender: isFemale ? 'f' : 'm',
       skin: Math.floor(r() * SKINS.length),
       hair: hairStyle,
       hairColor: (style === 'noble' || style === 'knight') && r() < 0.2 ? HAIRS[7] : pick(HAIRS),
       beard,
-      nose: pick(['small', 'long', 'round', 'hook']),
+      nose: isFemale ? pick(['small', 'round']) : pick(['small', 'long', 'round', 'hook']),
       eye: pick(EYES),
       cloth, cloth2,
-      hat: pick(cfg.hats),
+      hat: pick(hatPool),
       charge: pick(['cross', 'chevron', 'pale', 'saltire', 'roundel']),
       jewel: pick(['#c0303a', '#3a7ac0', '#40a060']),
       plume: pick(['#f4e9d8', '#c0303a', '#e0b440', '#3a7ac0']),
-      wide: r() < 0.3 ? 2 : 0,           // tukevampi vartalo
-      cheeks: r() < 0.5,
+      wide: isFemale ? 0 : (r() < 0.3 ? 2 : 0),   // tukevampi vartalo
+      cheeks: isFemale ? (r() < 0.75) : (r() < 0.45),
       // kiertelevän kauppiaan lisät (muut tyylit eivät käytä)
       scarf, scarf2,
       pack: pick(['backpack', 'backpack', 'satchel']),
@@ -2872,6 +3029,302 @@
       g.fill(22, 8, 2, 6, 42); g.set(22, 8, 43); g.set(23, 13, 40);
       return g;
     },
+
+    // ---- laajennus 8: valettavat esineet ----
+    cauldron() {
+      // pyöreä kolmijalkainen valurautapata sangan ja niittien kanssa (40×38)
+      const g = Grid(40, 38);
+      const cx = 19.5;
+      // kaareva kantosanka (y 1..14)
+      for (let y = 1; y <= 14; y++) for (let x = 3; x <= 36; x++) {
+        const nx = (x - cx) / 15.8, ny = (y - 13.5) / 12.2;
+        const r = Math.hypot(nx, ny);
+        if (r > 1.02 || r < 0.86 || y > 13) continue;
+        let k = (x < cx - 3) ? 4 : (x < cx + 5 ? 3 : 2);
+        if (r > 0.96 && y < 7 && x < cx + 4) k = 5;
+        if (r < 0.91) k = 1;
+        g.set(x, y, k);
+      }
+      // sangan korvakkeet padan reunoilla
+      for (const sx of [4, 33]) {
+        g.fill(sx, 11, 3, 4, 3);
+        g.fill(sx, 11, 3, 1, 4);
+        g.set(sx + 1, 12, 1);
+        g.fill(sx, 14, 3, 1, 1);
+      }
+      // kolme jalkaa (vasen, keski-taka, oikea; piirretään ennen runkoa jotta liitos on siisti)
+      // keski-takajalka (lyhyempi perspektiivissä)
+      for (let y = 31; y <= 36; y++) {
+        const hw = y < 35 ? 1.6 : 1.1;
+        for (let x = Math.round(cx - hw); x <= Math.round(cx + hw); x++) {
+          g.set(x, y, x < cx ? 2 : 1);
+        }
+      }
+      // vasen ja oikea etujalka (hieman ulospäin kaartuvat)
+      for (let y = 29; y <= 37; y++) {
+        const f = (y - 29) / 8;
+        const lx = Math.round(10.5 - f * 2.6);
+        const rx = Math.round(28.5 + f * 2.6);
+        const w = y < 35 ? 4 : 3;
+        for (let i = 0; i < w; i++) {
+          g.set(lx + i, y, i === 0 ? 4 : (i === w - 1 ? 1 : 2));
+          g.set(rx - i, y, i === 0 ? 1 : (i === w - 1 ? 3 : 2));
+        }
+        if (y === 37) { g.fill(lx, y, w, 1, 1); g.fill(rx - w + 1, y, w, 1, 1); }
+      }
+      // pyöreä padan runko (y 13..33)
+      for (let y = 13; y <= 33; y++) for (let x = 4; x <= 35; x++) {
+        const nx = (x - cx) / 15.2, ny = (y - 22.8) / 10.6;
+        const d2 = nx * nx + ny * ny;
+        if (d2 > 1) continue;
+        let k = sphK(nx, ny);
+        // pehmeä pyöreä kiilto ylävasemmalla
+        if (nx > -0.62 && nx < -0.15 && ny > -0.58 && ny < -0.12 && d2 < 0.72) k = 4;
+        if (nx > -0.48 && nx < -0.26 && ny > -0.44 && ny < -0.24) k = 5;
+        if (d2 > 0.84) k = (nx + ny < 0) ? Math.min(4, k) : 1;
+        g.set(x, y, k);
+      }
+      // suuaukko ja paksu pyöristetty huulireunus (y 11..15)
+      for (let x = 6; x <= 33; x++) {
+        const u = (x - 6) / 27;
+        // tumma sisäpuoli näkyy yläreunassa
+        if (x >= 8 && x <= 31) {
+          g.set(x, 11, u < 0.6 ? 1 : 2);
+          g.set(x, 12, 1);
+        }
+        // huulireunus
+        const rimK = u < 0.22 ? 4 : (u < 0.44 ? 5 : (u < 0.72 ? 3 : (u < 0.88 ? 2 : 1)));
+        g.set(x, 13, rimK);
+        g.set(x, 14, u < 0.35 ? 4 : (u < 0.7 ? 2 : 1));
+        if (x >= 7 && x <= 32) g.set(x, 15, 1); // huulen alavarjo
+      }
+      g.set(6, 12, 4); g.set(7, 12, 4); g.set(32, 12, 2); g.set(33, 12, 1);
+      // vahvikevanne ja niitit padan yläosassa (y 18..20)
+      for (let x = 5; x <= 34; x++) {
+        const nx = (x - cx) / 15.2, ny = (19 - 22.8) / 10.6;
+        if (nx * nx + ny * ny > 0.98) continue;
+        const u = (x - 5) / 29;
+        g.set(x, 18, u < 0.4 ? 4 : (u < 0.75 ? 3 : 2));
+        g.set(x, 19, u < 0.55 ? 3 : (u < 0.85 ? 2 : 1));
+        g.set(x, 20, 1);
+      }
+      // niitit vanteessa
+      for (const rx of [9, 14, 19, 24, 29]) {
+        g.set(rx, 18, rx < 22 ? 5 : 4);
+        g.set(rx + 1, 18, rx < 22 ? 4 : 3);
+        g.set(rx, 19, rx < 22 ? 3 : 2);
+        g.set(rx + 1, 19, 1);
+      }
+      return g;
+    },
+    bell() {
+      // klassinen kello kaarevalla helmalla, koristeraidoilla, ripustuslenkillä ja kielellä (36×40)
+      const g = Grid(36, 40);
+      const cx = 17.5;
+      // ripustuslenkki ylhäällä (y 1..7)
+      for (let y = 1; y <= 7; y++) for (let x = 13; x <= 22; x++) {
+        const ox = (x - cx) / 4.2, oy = (y - 4.2) / 3.2;
+        const ix = (x - cx) / 2.0, iy = (y - 4.2) / 1.5;
+        if (ox * ox + oy * oy > 1 || ix * ix + iy * iy < 1) continue;
+        g.set(x, y, x < cx ? 4 : (y < 4 ? 3 : 1));
+      }
+      // kannakekaulus (y 7..9)
+      for (let y = 7; y <= 9; y++) {
+        const hw = y === 7 ? 3.5 : (y === 8 ? 5.2 : 6.8);
+        const x0 = Math.round(cx - hw), x1 = Math.round(cx + hw);
+        for (let x = x0; x <= x1; x++) {
+          const u = (x - x0) / Math.max(1, x1 - x0);
+          g.set(x, y, u < 0.25 ? 4 : (u < 0.6 ? 3 : (u < 0.85 ? 2 : 1)));
+        }
+      }
+      // kellon runko ja kaareva helma (y 9..33)
+      for (let y = 9; y <= 33; y++) {
+        const f = (y - 9) / 24;
+        let hw;
+        if (f < 0.18) hw = 6.8 + 3.2 * Math.sin((f / 0.18) * Math.PI * 0.5);
+        else if (f < 0.62) hw = 10.0 + (f - 0.18) * 3.8;
+        else {
+          const t = (f - 0.62) / 0.38;
+          hw = 11.67 + 4.3 * t * t;
+        }
+        const x0 = Math.round(cx - hw), x1 = Math.round(cx + hw);
+        for (let x = x0; x <= x1; x++) {
+          const u = (x - x0) / Math.max(1, x1 - x0);
+          let k = u < 0.14 ? 3 : (u < 0.26 ? 4 : (u < 0.38 ? 5 : (u < 0.64 ? 3 : (u < 0.84 ? 2 : 1))));
+          // yläreunan koristeraita
+          if (y === 13) k = u < 0.45 ? 5 : (u < 0.78 ? 4 : 2);
+          else if (y === 14) k = u < 0.35 ? 2 : 1;
+          // leveämpi koristeraita helman yläpuolella
+          else if (y === 26 || y === 29) k = u < 0.48 ? 5 : (u < 0.78 ? 4 : 2);
+          else if (y === 27 || y === 28) {
+            const p = ((x - 17) + (y - 27) * 2 + 64) % 4;
+            if (p === 0) k = 1;
+            else if (p === 2 && u < 0.75) k = 5;
+          }
+          // helman paksu alareuna
+          else if (y === 32) k = u < 0.5 ? 5 : (u < 0.82 ? 4 : 2);
+          else if (y === 33) k = u < 0.3 ? 3 : (u < 0.7 ? 2 : 1);
+          if (x === x0) k = 4;
+          if (x === x1) k = 1;
+          g.set(x, y, k);
+        }
+      }
+      // kellon tumma sisäsuu (y 34..35)
+      for (let x = 4; x <= 31; x++) {
+        g.set(x, 34, (x < 6 || x > 29) ? 2 : 1);
+        if (x >= 7 && x <= 28) g.set(x, 35, 1);
+      }
+      // kellon kieli ja pyöreä kielen pää (y 34..39)
+      g.set(17, 34, 3); g.set(18, 34, 2);
+      g.set(17, 35, 3); g.set(18, 35, 2);
+      for (let y = 35; y <= 39; y++) for (let x = 15; x <= 20; x++) {
+        const nx = (x - cx) / 2.6, ny = (y - 37.0) / 2.4;
+        if (nx * nx + ny * ny > 1) continue;
+        let k = sphK(nx, ny);
+        if (nx < -0.2 && ny < -0.2) k = 5;
+        g.set(x, y, k);
+      }
+      return g;
+    },
+    medallion() {
+      // koristeellinen kaulariipus ripustuslenkillä, kohoreunalla ja keskikuviolla (32×36)
+      const g = Grid(32, 36);
+      const cx = 15.5, cy = 21.5;
+      // ripustuslenkki (y 1..7)
+      for (let y = 1; y <= 7; y++) for (let x = 11; x <= 20; x++) {
+        const ox = (x - cx) / 4.2, oy = (y - 4.0) / 3.0;
+        const ix = (x - cx) / 2.0, iy = (y - 4.0) / 1.4;
+        if (ox * ox + oy * oy > 1 || ix * ix + iy * iy < 1) continue;
+        g.set(x, y, x < cx ? 4 : (y < 4 ? 3 : 1));
+      }
+      // koristeellinen kannake lenkin ja riipuksen välissä (y 7..9)
+      g.fill(13, 7, 6, 3, 3);
+      g.fill(13, 7, 2, 3, 4); g.fill(18, 7, 1, 3, 1);
+      g.set(14, 7, 5); g.set(15, 8, 4); g.set(16, 8, 2);
+      // riipuksen kiekko, kohoreuna ja keskikuvio (y 9..34)
+      for (let y = 9; y <= 34; y++) for (let x = 3; x <= 28; x++) {
+        const dx = x - cx, dy = y - cy;
+        const r = Math.hypot(dx, dy);
+        if (r > 12.6) continue;
+        const nx = dx / 12.6, ny = dy / 12.6;
+        let k = 3;
+        if (r > 10.2) {
+          // ulompi kohoreuna viisteineen
+          k = sphK(nx, ny);
+          if (r > 11.4 && nx + ny < -0.4) k = 5;
+          else if (r > 11.4 && nx + ny > 0.5) k = 1;
+        } else if (r > 9.1) {
+          // sisempi helminauha / ura kohoreunan vieressä
+          const ang = Math.atan2(dy, dx);
+          const bead = Math.sin(ang * 16) > 0;
+          k = bead ? (nx + ny < 0.2 ? 4 : 2) : 1;
+        } else {
+          // upotettu sisäkenttä (varjo ylävasemmalla reunan alla, valo alaoikealla)
+          k = (nx + ny < -0.35) ? 2 : (nx + ny > 0.45 ? 3 : 2);
+          if (r > 8.1 && nx + ny < -0.25) k = 1;
+          if (r > 8.1 && nx + ny > 0.35) k = 4;
+          // 8-sakarainen tähtikuvio keskellä
+          const ax = Math.abs(dx), ay = Math.abs(dy);
+          const onCard = (ax <= 1.25 && ay <= 7.2) || (ay <= 1.25 && ax <= 7.2);
+          const diag = Math.abs(ax - ay);
+          const onDiag = diag <= 1.15 && r <= 6.2;
+          if (onCard || onDiag) {
+            k = (dx + dy < 0) ? 4 : 3;
+            if (ax < 0.7 || ay < 0.7) k = (dx + dy < 1.5) ? 5 : 4;
+            if ((onCard && (dx > 0.5 && ay <= 1.25 || dy > 0.5 && ax <= 1.25)) && r > 4) k = 2;
+          }
+          // korostettu keskuskupura
+          if (r <= 2.6) {
+            k = sphK(dx / 2.6, dy / 2.6);
+            if (dx < 0 && dy < 0 && r < 1.6) k = 5;
+          }
+        }
+        g.set(x, y, k);
+      }
+      return g;
+    },
+    candelabra() {
+      // 3-haarainen komea kynttiläkruunu kaarevine oksineen, kynttiläkuppeineen ja jalustoineen (46×44)
+      const g = Grid(46, 44);
+      const cx = 22.5;
+      // apuri: kynttilä + liekki + kuppi + valumalautanen
+      const drawBranchTop = (bx, topY, waxH) => {
+        // liekki (4×5)
+        const fl = ['.o.', 'oyo', 'oyo', 'oyo', '.o.'];
+        fl.forEach((row, j) => {
+          for (let i = 0; i < 3; i++) if (row[i] !== '.') g.set(bx - 1 + i, topY + j, row[i] === 'y' ? 33 : 32);
+        });
+        // sydänlanka
+        g.set(bx, topY + 5, 1);
+        // kynttilän vaha
+        const wy0 = topY + 6;
+        for (let y = wy0; y < wy0 + waxH; y++) {
+          g.set(bx - 1, y, 31); g.set(bx, y, 31); g.set(bx + 1, y, 30);
+        }
+        g.set(bx - 1, wy0, 30); g.set(bx + 1, wy0 + 1, 31);
+        // kuppi ja leveä valumalautanen
+        const cy = wy0 + waxH;
+        g.fill(bx - 2, cy, 5, 2, 3); g.set(bx - 2, cy, 4); g.set(bx - 2, cy + 1, 4); g.set(bx + 2, cy, 1); g.set(bx + 2, cy + 1, 1);
+        g.fill(bx - 4, cy + 2, 9, 1, 4); g.set(bx - 4, cy + 2, 5); g.set(bx + 4, cy + 2, 2);
+        g.fill(bx - 3, cy + 3, 7, 1, 2); g.set(bx - 3, cy + 3, 3); g.set(bx + 3, cy + 3, 1);
+      };
+      // keski-, vasen ja oikea kynttilä
+      drawBranchTop(22, 0, 7);
+      drawBranchTop(7, 3, 7);
+      drawBranchTop(38, 3, 7);
+      // kaarevat sivuoksat (vasen x 7..21, oikea x 24..38)
+      for (const dir of [-1, 1]) {
+        const steps = 40;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          // kaareva oksa kupin alta (t=0) alas ja kaartaen keskipylvääseen (t=1)
+          const ax = cx + dir * (15.0 * (1 - t) + 1.5 * t);
+          const ay = 19.5 + Math.sin(t * Math.PI) * 9.5 + t * 6.5;
+          const ix = Math.round(ax), iy = Math.round(ay);
+          g.set(ix, iy - 1, dir < 0 ? 4 : 3);
+          g.set(ix, iy, dir < 0 ? 3 : 2);
+          g.set(ix, iy + 1, 1);
+          if (i > 4 && i < 16 && dir < 0) g.set(ix, iy - 1, 5);
+        }
+        // pieni kiehkurakoriste oksan ulkokaaren alla
+        const sx = Math.round(cx + dir * 11);
+        g.set(sx, 28, 3); g.set(sx + dir, 28, 4); g.set(sx + dir, 29, 2); g.set(sx, 29, 1);
+      }
+      // sorvattu keskipylväs nuppineen (y 17..36)
+      const stem = [
+        [17, 2.5], [18, 1.8], [19, 1.5], [20, 2.8], [21, 3.2], [22, 2.6],
+        [23, 1.6], [24, 1.8], [25, 3.0], [26, 3.8], [27, 3.5], [28, 2.4],
+        [29, 1.8], [30, 1.8], [31, 2.0], [32, 3.2], [33, 3.6], [34, 2.8], [35, 2.5], [36, 3.5],
+      ];
+      for (const [y, hw] of stem) {
+        const x0 = Math.round(cx - hw), x1 = Math.round(cx + hw);
+        for (let x = x0; x <= x1; x++) {
+          const u = (x - x0) / Math.max(1, x1 - x0);
+          let k = u < 0.25 ? 4 : (u < 0.58 ? 3 : (u < 0.85 ? 2 : 1));
+          if ((y === 20 || y === 26 || y === 33) && u > 0.15 && u < 0.45) k = 5;
+          if (x === x0) k = 4;
+          if (x === x1) k = 1;
+          g.set(x, y, k);
+        }
+      }
+      // leveä porrastettu jalusta (y 37..43)
+      for (let y = 37; y <= 43; y++) {
+        const f = (y - 37) / 6;
+        const hw = 4.5 + 9.2 * Math.pow(f, 0.72);
+        const x0 = Math.round(cx - hw), x1 = Math.round(cx + hw);
+        for (let x = x0; x <= x1; x++) {
+          const u = (x - x0) / Math.max(1, x1 - x0);
+          let k = u < 0.18 ? 4 : (u < 0.35 ? 5 : (u < 0.65 ? 3 : (u < 0.85 ? 2 : 1)));
+          if (y === 39 || y === 41) k = u < 0.5 ? 5 : (u < 0.82 ? 4 : 2);
+          else if (y === 40 && (x % 3 === 0)) k = 1;
+          else if (y === 43) k = 1;
+          if (x === x0) k = 4;
+          if (x === x1) k = 1;
+          g.set(x, y, k);
+        }
+      }
+      return g;
+    },
   };
 
   function processGrid(src, item, quality, damaged) {
@@ -3152,6 +3605,7 @@
     spurs: [36, 20], ring: [22, 24], waraxe: [40, 38], knightsword: [76, 17], tourneyhelm: [38, 38],
     crown: CROWN_SIZE,
     courierShoe: sz(34, 34), lanceTip: sz(64, 22), chalice: sz(34, 44), marshalBlade: sz(68, 22),
+    cauldron: sz(40, 38), bell: sz(36, 40), medallion: sz(32, 36), candelabra: sz(46, 44),
   };
 
   // harkot: (x,y) = pinon alareunan keskikohta
