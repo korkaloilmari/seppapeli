@@ -544,6 +544,7 @@ window.S = window.S || {};
   // Napit (immediate mode)
   // ---------------------------------------------------------------------------
   const ui = { activeId: null, firedFrame: new Map(), hoverPointer: false };
+  S.setPointer = () => { ui.hoverPointer = true; };
 
   const BTN_COL = {
     normal:   { out: '#140a05', body: '#7a5030', hl: '#a87444', sh: '#56371f', depth: '#2c1b0e', text: '#f4e9d8' },
@@ -758,6 +759,7 @@ window.S = window.S || {};
     stats: { served: 0, earned: 0, best: 0, angry: 0 },
     today: { earned: 0, served: 0, repStart: 0, log: [] },
     tut: { done: false, seen: {} },
+    cat: { name: 'Noki', pets: 0, lastGiftDay: 0, lastCharmDay: 0 },
   });
   S.state = S.newState();
 
@@ -1212,7 +1214,7 @@ window.S = window.S || {};
     // 5. Alarivi
     S.rect(px + 12, py + 252, pw - 24, 1, '#5c5650');
     const yBot = py + 265;
-    if (S.button('dev_learn_all', px + 14, yBot, 142, 24, 'Opi kaikki reseptit')) {
+    if (S.button('dev_learn_all', px + 14, yBot, 122, 24, 'Opi kaikki reseptit')) {
       let added = 0;
       if (S.data && typeof S.data.learn === 'function') {
         if (S.data.ITEMS) {
@@ -1228,18 +1230,35 @@ window.S = window.S || {};
       }
       S.floatText(added > 0 ? ('Opittu ' + added + ' reseptiä!') : 'Kaikki reseptit jo opittu', S.W / 2, yBot - 6, '#9be36a');
     }
-    if (S.button('dev_reset_king', px + 164, yBot, 122, 24, 'Nollaa haasteet')) {
+    if (S.button('dev_reset_king', px + 142, yBot, 104, 24, 'Nollaa haasteet')) {
       st.kingChallenge = null;
       st.royalTitle = null;
       st.specialsDone = {};
       st.merchant = { day: 0, checked: 0, due: 0 };
       S.floatText('Haasteet nollattu!', S.W / 2, yBot - 6, '#f0c050');
     }
-    if (S.button('dev_save', px + 294, yBot, 108, 24, 'Tallenna')) {
+    if (S.button('dev_test_prison', px + 252, yBot, 92, 24, 'Testaa tyrmä', { enabled: !!(S.scenes && S.scenes.kingPrison) })) {
+      S.devOpen = false;
+      ui.activeId = null;
+      clearFrameInput();
+      if (S.scenes && S.scenes.kingPrison) {
+        S.setScene('kingPrison', {
+          outcome: 'failed',
+          imprisoned: true,
+          result: { quality: 62, flaws: ['Epätasainen reuna', 'Huono kiillotus'] },
+          q: 62,
+          reward: 0,
+          repDelta: -15,
+          declined: false,
+        });
+      }
+      return;
+    }
+    if (S.button('dev_save', px + 350, yBot, 82, 24, 'Tallenna')) {
       const ok = S.save && S.save.write ? S.save.write() : false;
       S.floatText(ok ? 'Tallennettu!' : 'Tallennus epäonnistui', S.W / 2, yBot - 6, ok ? '#9be36a' : '#ff8070');
     }
-    if (S.button('dev_close', px + 410, yBot, 116, 24, 'Sulje (F9)')) {
+    if (S.button('dev_close', px + 438, yBot, 88, 24, 'Sulje (F9)')) {
       S.devOpen = false;
       ui.activeId = null;
       clearFrameInput();

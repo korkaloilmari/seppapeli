@@ -1343,9 +1343,18 @@
     st.rep = clamp((st.rep || 0) + repDelta, 0, 100);
     logEntry(o, null, 0, 'Kieltäydyit');
     sfx('crownFail');
-    safeSave();
-    S.setScene('kingEnd', {
-      outcome: 'failed', result: null, reward: 0, repDelta, unlockedGold: false, declined: true,
+    if (S.save && typeof S.save.clear === 'function') safe(() => S.save.clear());
+    S.setScene(S.scenes && S.scenes.kingPrison ? 'kingPrison' : 'kingEnd', {
+      outcome: 'failed',
+      imprisoned: true,
+      result: null,
+      q: 0,
+      reward: 0,
+      repDelta,
+      unlockedGold: false,
+      declined: true,
+      kingLook: o.customer ? o.customer.look : null,
+      guardLook: o.guards && o.guards[1] ? o.guards[1].look : null,
     });
   }
 
@@ -1364,26 +1373,28 @@
     let repDelta = -15;
     let q = 0;
     let unlockedGold = false;
+    let imprisoned = false;
 
     if (!result) {
       outcome = 'failed';
+      imprisoned = true;
       reward = 0;
       repDelta = -15;
-      unlockedGold = learn('gold');
+      unlockedGold = false;
       o.customer.mood = 'angry';
       sfx('crownFail');
       S.shake(3);
-      say(L('king.failed', ['Tämä on häpeällistä! Tällaista ei kuninkaan pajaan voi hyväksyä.']));
+      say('Jätit kuninkaan kruunun kesken! Vartijat, heittäkää tämä kelvoton seppä tyrmään!');
     } else {
       q = clamp(Number(result.quality) || 0, 0, 100);
       const flaws = Array.isArray(result.flaws) ? result.flaws.filter((f) => typeof f === 'string' && f) : [];
       const gemBad = flaws.some((f) => f.toLowerCase().indexOf('jalokivi') >= 0);
-      unlockedGold = learn('gold');
 
       if (q >= 85 && !gemBad) {
         outcome = 'master';
         reward = 800;
         repDelta = 25;
+        unlockedGold = learn('gold');
         st.royalTitle = 'Kuninkaan kruunuseppä';
         o.customer.mood = 'happy';
         sfx('fanfare');
@@ -1394,10 +1405,11 @@
           S.fx.burst(CX, 150, 22, { color: COL.gold, life: 1.0, gravity: 80 });
         }
         say(L('king.master', ['Uskomaton mestariteos! Tällaista kruunua ei ole nähty sukupolviin. Nimittämme sinut Kuninkaan kruunusepäksi!']));
-      } else if (q >= 65) {
+      } else if (q >= 80) {
         outcome = 'passed';
         reward = 450;
         repDelta = 12;
+        unlockedGold = learn('gold');
         o.customer.mood = 'happy';
         sfx('happy');
         sfx('coin');
@@ -1407,12 +1419,14 @@
         say(L('king.passed', ['Arvokas ja kaunis kruunu, seppä. Se kelpaa hovillemme mainiosti. Ota palkkiosi!']));
       } else {
         outcome = 'failed';
+        imprisoned = true;
         reward = 0;
         repDelta = -15;
+        unlockedGold = false;
         o.customer.mood = 'angry';
         sfx('crownFail');
         S.shake(3);
-        say(L('king.failed', ['Tämä ei vastaa kuninkaan arvoa! Olemme syvästi pettyneitä.']));
+        say('Alle 80 pistettä! Tämä räpellys on loukkaus kruunuani kohtaan. Vartijat, viekää hänet tyrmään!');
       }
     }
 
@@ -1432,9 +1446,24 @@
     if (reward > 0) S.floatText('+' + money(reward), ITEM_X, ITEM_Y - 30, COL.gold);
     if (repDelta) queueFloat((repDelta > 0 ? '+' : '') + repDelta + ' maine', CX + 20, 150, repDelta > 0 ? COL.green : COL.red);
     if (outcome === 'master') queueFloat('Kuninkaan kruunuseppä!', 320, 110, COL.gold);
-    safeSave();
+    if (imprisoned) {
+      if (S.save && typeof S.save.clear === 'function') safe(() => S.save.clear());
+    } else {
+      safeSave();
+    }
 
-    sh.kingJudge = { outcome, result, q, reward, repDelta, unlockedGold, declined: false };
+    sh.kingJudge = {
+      outcome,
+      result,
+      q,
+      reward,
+      repDelta,
+      unlockedGold,
+      declined: false,
+      imprisoned,
+      kingLook: o.customer ? o.customer.look : null,
+      guardLook: o.guards && o.guards[1] ? o.guards[1].look : null,
+    };
     sh.phase = 'kingJudge';
   }
 
@@ -1899,7 +1928,7 @@
     if (!cfg.open) return;
     const live = ((S.time && S.time.frame) || 0) !== cfg.openF;   // avausframella ei syötettä
     dim(0.6);
-    const w = 320, h = 188, x = (S.W - w) / 2, y = 86;
+    const w = 320, h = 232, x = (S.W - w) / 2, y = 64;
     S.panel(x, y, w, h, 'stone');
     S.text('Asetukset', S.W / 2, y + 12, { align: 'center', scale: 2, color: COL.gold });
     S.rect(x + 20, y + 34, w - 40, 1, 'rgba(0,0,0,0.45)');
@@ -1907,11 +1936,40 @@
 
     volRow('music', 'Musiikki', x + 20, y + 46, w - 40, live);
     volRow('sfx', 'Efektit', x + 20, y + 74, w - 40, live);
+
+    // Kappalevalitsin / soittolista
+    const list = S.audio && typeof S.audio.list === 'function' ? S.audio.list() : [];
+    const curInfo = S.audio && typeof S.audio.trackInfo === 'function' ? S.audio.trackInfo() : null;
+    const autoOn = S.audio && typeof S.audio.isAuto === 'function' ? S.audio.isAuto() : true;
+    const curIdx = curInfo && list.length ? list.findIndex((t) => t.id === curInfo.id) : -1;
+    S.text('Kappale', x + 20, y + 102, { color: COL.light });
+    const countTxt = curIdx >= 0 ? (curIdx + 1) + '/' + list.length : '';
+    S.text((autoOn ? 'Auto ' : 'Valittu ') + countTxt, x + w - 20, y + 102, { align: 'right', color: autoOn ? COL.dim : COL.gold });
+
+    const ry = y + 114;
+    if (S.button('set_tr_prev', x + 20, ry, 22, 18, '<', { small: true, enabled: live && list.length > 1 })) {
+      if (S.audio.unlock) S.audio.unlock();
+      if (S.audio.prevTrack) S.audio.prevTrack();
+    }
+    S.rect(x + 46, ry, 174, 18, '#140a05');
+    S.rect(x + 47, ry + 1, 172, 16, '#2a1a0e');
+    S.rect(x + 47, ry + 1, 172, 1, '#1a0f07');
+    S.rect(x + 47, ry + 16, 172, 1, '#5a4028');
+    S.text((curInfo && curInfo.title) || '-', x + 133, ry + 5, { align: 'center', color: COL.gold });
+    if (S.button('set_tr_next', x + 224, ry, 22, 18, '>', { small: true, enabled: live && list.length > 1 })) {
+      if (S.audio.unlock) S.audio.unlock();
+      if (S.audio.nextTrack) S.audio.nextTrack();
+    }
+    if (S.button('set_tr_auto', x + 250, ry, 50, 18, 'Auto', { small: true, active: autoOn, enabled: live && list.length > 0 })) {
+      if (S.audio.unlock) S.audio.unlock();
+      if (S.audio.setAuto) S.audio.setAuto(true);
+    }
+
     const m = isMuted();
-    if (checkbox('Mykistä kaikki', x + 20, y + 104, m, live)) setMuted(!m);
-    S.text('(M)', x + w - 20, y + 107, { align: 'right', color: COL.dim });
+    if (checkbox('Mykistä kaikki', x + 20, y + 144, m, live)) setMuted(!m);
+    S.text('(M)', x + w - 20, y + 147, { align: 'right', color: COL.dim });
     const tutOn = S.tut && S.tut.isEnabled ? S.tut.isEnabled() : true;
-    if (checkbox('Näytä tutoriaali', x + 20, y + 128, tutOn, live)) {
+    if (checkbox('Näytä tutoriaali', x + 20, y + 168, tutOn, live)) {
       if (S.tut && S.tut.setEnabled) S.tut.setEnabled(!tutOn);
     }
 
@@ -2185,12 +2243,31 @@
           size: 1,
         });
       }
+      if (S.cat) {
+        const titleInteractive = !ti.confirm && !cfg.open && !sav.open;
+        const info = {
+          scene: 'title',
+          interactive: titleInteractive,
+          rightCardOpen: false,
+          bottomPanelOpen: false,
+          hasCustomer: false,
+          weather: 'clear',
+        };
+        S.cat.update(dt, info);
+        if (titleInteractive && S.input.pressed && S.cat.handleClick(info)) {
+          S.input.pressed = false;
+        }
+      }
     },
     draw(ctx) {
       const t = ti.t;
       drawBG(ctx, t);
       if (!ti.vig) ti.vig = buildTitleVignette();
       ctx.drawImage(ti.vig, 0, 0);
+      if (S.cat) {
+        S.cat.drawBehind(ctx);
+        S.cat.drawFront(ctx);
+      }
 
       // Hienovarainen ahjon lämpöhehku alareunassa
       const fl = 0.78 + 0.22 * Math.sin(t * 3.1);
@@ -2202,26 +2279,21 @@
 
       // Valinnainen pieni kruunu jos Kuninkaan kruunuseppä
       if (ti.royal && hasSpr('drawIcon')) {
-        safe(() => S.spr.drawIcon(ctx, 'crown', S.W / 2 - 4, 34, 1));
+        safe(() => S.spr.drawIcon(ctx, 'crown', S.W / 2 - 4, 13, 1));
       }
 
-      // Selkeä, tyylikäs taottu otsikko (scale 3)
-      const tx = S.W / 2, ty = 48;
-      S.text('TAO & TINGI', tx + 2, ty + 3, { scale: 3, align: 'center', color: '#0d0502', shadow: false });
-      S.text('TAO & TINGI', tx - 1, ty, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
-      S.text('TAO & TINGI', tx + 1, ty, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
-      S.text('TAO & TINGI', tx, ty - 1, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
-      S.text('TAO & TINGI', tx, ty + 1, { scale: 3, align: 'center', color: '#8a3c12', shadow: false });
-      S.text('TAO & TINGI', tx, ty, { scale: 3, align: 'center', color: '#ffd166', shadow: false });
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(tx - 130, ty, 260, 7);
-      ctx.clip();
-      S.text('TAO & TINGI', tx, ty, { scale: 3, align: 'center', color: '#ffefc2', shadow: false });
-      ctx.restore();
+      // Näyttävä keskiaikainen taottu otsikko ("TAO & TINGI")
+      const tx = S.W / 2;
+      if (typeof S.drawMedievalTitle === 'function') {
+        S.drawMedievalTitle(ctx, tx, 26, t);
+      } else {
+        const ty = 48;
+        S.text('TAO & TINGI', tx + 2, ty + 3, { scale: 3, align: 'center', color: '#0d0502', shadow: false });
+        S.text('TAO & TINGI', tx, ty, { scale: 3, align: 'center', color: '#ffd166', shadow: false });
+      }
 
       // Alaotsikko ja hillitty miekkaerotin
-      S.text('Tao, tingi ja nosta mainettasi keskiaikaisessa kylässä', tx, 81, {
+      S.text('Tao, tingi ja nosta mainettasi keskiaikaisessa kylässä', tx, 82, {
         align: 'center', color: '#d8c29d',
       });
       S.rect(206, 108, 60, 1, 'rgba(220,178,108,0.32)');
@@ -2293,6 +2365,41 @@
     },
   };
 
+  function catInfo(interactive) {
+    const ph = sh.phase;
+    const o = sh.order;
+    const rightCardOpen = ph === 'mshop' || ph === 'order' || ph === 'deliver' || ph === 'haggle'
+      || ph === 'kingJudge' || ph === 'specialJudge' || ph === 'farewell';
+    const bottomPanelOpen = ph === 'mshop' || ph === 'order' || ph === 'deliver' || ph === 'haggle';
+    const hasCustomer = !!(o && ph !== 'gap' && ph !== 'forging' && ph !== 'enter' && ph !== 'exit');
+    return {
+      scene: S.scene,
+      interactive: !!interactive,
+      hasCustomer,
+      customerX: sh.cx,
+      rightCardOpen,
+      bottomPanelOpen,
+      weather: (S.weather && S.weather.current) ? S.weather.current().type : 'clear',
+      onCharmCustomer() {
+        const cur = sh.order;
+        const c = cur && cur.customer;
+        if (!c) return;
+        const maxP = c.maxPatience || 1;
+        const boost = c.maxPatience ? Math.max(8, maxP * 0.12) : maxP * 0.12;
+        c.patience = Math.min(maxP, (c.patience || 0) + boost);
+        if (c.mood === 'impatient') c.mood = 'neutral';
+        else if (c.mood === 'neutral') c.mood = 'happy';
+      },
+      onGiftCoin(amt) {
+        if (S.state) {
+          S.state.money = (S.state.money || 0) + amt;
+          if (S.state.today) S.state.today.earned = (S.state.today.earned || 0) + amt;
+        }
+        sfx('coin');
+      },
+    };
+  }
+
   // ------------------------------------------------------------------
   // SCENE: shop
   // ------------------------------------------------------------------
@@ -2328,9 +2435,17 @@
     exit() { sh.menu = false; sh.eventModal = false; closeSettings(); closeSaves(); },
     update(dt) {
       sh.t += dt;
+      const evOpen = eventOpen();
+      if (!cfg.open && !sav.open && !evOpen && S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
+      const interactive = !sh.menu && !cfg.open && !sav.open && !evOpen;
+      if (S.cat) {
+        S.cat.update(dt, catInfo(interactive));
+        if (interactive && S.input.pressed && S.cat.handleClick(catInfo(true))) {
+          S.input.pressed = false;
+        }
+      }
       if (cfg.open || sav.open) return;   // overlay-dialogit käsittelevät syötteen (myös Escin) draw'ssa
-      if (eventOpen()) return;            // aamun kylän uutiset pysäyttävät pelin kuittaukseen asti
-      if (S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
+      if (evOpen) return;                 // aamun kylän uutiset pysäyttävät pelin kuittaukseen asti
       if (sh.menu) return;
       if (sh.banner > 0) sh.banner -= dt;
       if (sh.learnT > 0) sh.learnT -= dt;
@@ -2461,10 +2576,11 @@
       const evOpen = eventOpen();
       const interactive = !sh.menu && !cfg.open && !sav.open && !evOpen;
       drawBG(ctx, t);
+      if (S.cat) S.cat.drawBehind(ctx);
 
       const o = sh.order;
       const c = o && o.customer;
-      // piirtojärjestys: tausta -> asiakas (ja vartijat) -> tiski -> esine -> UI
+      // piirtojärjestys: tausta -> kissa (taka-ala) -> asiakas (ja vartijat) -> tiski -> kissa (tiski) -> esine -> UI
       if (c && sh.phase !== 'gap' && sh.phase !== 'forging') {
         const walking = sh.phase === 'enter' || sh.phase === 'exit';
         const bob = walking ? -Math.abs(Math.sin(sh.walkT * 9)) * 3 : 0;
@@ -2497,6 +2613,7 @@
         }
       }
       drawCounter(ctx, t);
+      if (S.cat) S.cat.drawFront(ctx);
 
       // esine tiskillä: alareuna pöytälevyllä, putoaa paikalleen
       const h = sh.hag;
@@ -2842,7 +2959,7 @@
     let ry = y + 114;
     S.text('Kulta ja jalokivet kuninkaalta', x + w / 2, ry, { align: 'center', color: COL.light }); ry += 13;
     row('Toiveet:', 'Kaunis, Kestävä', rx, ry, rw, COL.gold); ry += 13;
-    row('Haaste:', 'Äärimmäinen haaste', rx, ry, rw, COL.red);
+    row('Vaatimus:', 'Väh. 80/100 (tai tyrmä!)', rx, ry, rw, COL.red);
 
     if (!interactive) return;
     const en = sh.orderReady && !sh.skipFrame;
@@ -2856,7 +2973,7 @@
       }
     } else {
       S.text('Oletko varma?', x + w / 2, y + hgt - 54, { align: 'center', color: COL.red });
-      S.text('Haaste päättyy tappioon.', x + w / 2, y + hgt - 43, { align: 'center', color: COL.red });
+      S.text('Kuningas heittää sinut tyrmään!', x + w / 2, y + hgt - 43, { align: 'center', color: COL.red });
       if (S.button('king_dec_yes', x + 8, y + hgt - 30, 114, 22, 'Kyllä, kieltäydyn', { enabled: en, small: true }) && en) {
         confirmKingDecline();
       }
@@ -2899,21 +3016,23 @@
     }
 
     ry = Math.max(ry + 6, y + 124);
-    const outLabel = kj.outcome === 'master' ? 'Mestariteos!' : kj.outcome === 'passed' ? 'Hyväksytty' : 'Hylätty';
+    const isImprisoned = !!(kj.imprisoned || kj.outcome === 'failed');
+    const outLabel = kj.outcome === 'master' ? 'Mestariteos!' : kj.outcome === 'passed' ? 'Hyväksytty' : 'Tyrmään!';
     const outCol = kj.outcome === 'master' ? COL.gold : kj.outcome === 'passed' ? COL.green : COL.red;
     row('Tuomio:', outLabel, rx, ry, rw, outCol); ry += 13;
     row('Palkkio:', kj.reward > 0 ? '+' + money(kj.reward) : '0 mk', rx, ry, rw, kj.reward > 0 ? COL.gold : COL.dim); ry += 13;
     row('Maine:', (kj.repDelta >= 0 ? '+' : '') + kj.repDelta, rx, ry, rw, kj.repDelta >= 0 ? COL.green : COL.red); ry += 13;
     if (kj.outcome === 'master') {
       S.text('Kuninkaan kruunuseppä!', x + w / 2, ry + 2, { align: 'center', color: COL.gold });
-    } else if (kj.unlockedGold) {
+    } else if (kj.unlockedGold && !isImprisoned) {
       S.text('Kulta avattu materiaaliksi!', x + w / 2, ry + 2, { align: 'center', color: COL.gold });
     }
 
     if (interactive) {
       const en = speechDone() && !sh.skipFrame;
-      if (S.button('king_to_end', x + 8, y + hgt - 32, w - 16, 24, 'Kuninkaan tuomio', { enabled: en, hotkey: 'Enter' }) && en) {
-        S.setScene('kingEnd', kj);
+      const btnLabel = isImprisoned ? 'Vartijat saapuvat...' : 'Kuninkaan tuomio';
+      if (S.button('king_to_end', x + 8, y + hgt - 32, w - 16, 24, btnLabel, { enabled: en, hotkey: 'Enter' }) && en) {
+        S.setScene(isImprisoned && S.scenes && S.scenes.kingPrison ? 'kingPrison' : 'kingEnd', kj);
       }
     }
   }

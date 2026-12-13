@@ -254,6 +254,7 @@ window.S = window.S || {};
         flashAlpha = 0.85 + Math.random() * 0.15;
         thunderDelay = 0.45 + Math.random() * 0.75;
         nextFlashIn = 11 + Math.random() * 17;
+        if (S.cat && typeof S.cat.onThunder === 'function') S.cat.onThunder();
       }
       if (thunderDelay >= 0) {
         thunderDelay -= dt;
@@ -602,6 +603,10 @@ window.S = window.S || {};
       if (S.state) S.state.weather = { day: Number(S.state.day) || 1, type };
       return true;
     },
-    flash: () => { flashAlpha = 1; thunderDelay = 0.5; },
+    flash: () => {
+      flashAlpha = 1;
+      thunderDelay = 0.5;
+      if (S.cat && typeof S.cat.onThunder === 'function') S.cat.onThunder();
+    },
   };
 })();

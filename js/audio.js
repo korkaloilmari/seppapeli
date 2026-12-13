@@ -56,6 +56,11 @@
   let timer = 0;
   let duck = 1;
   let lastAuto;                         // viimeisin automaattisesti valittu kappale
+  let autoMode = true;                  // automaattinen kappalevalinta (false = käsin valittu)
+  let lastCtx = null;                   // viimeisin musiikkikonteksti (poolin kiertoon)
+  let lastDay = -1;                     // päivän vaihtumisen seuranta
+  const poolIdx = Object.create(null);  // nykyinen indeksi per soittolista
+  const poolSeen = Object.create(null); // onko soittolistassa jo käyty
   const sfxVoices = [];
   let noteCount = 0;
   const lastPlay = Object.create(null);
@@ -865,6 +870,182 @@
         nperc(v, out, t + 0.02 + rnd(0, 0.16), 'bandpass', rnd(900, 3200) * p, rnd(1.4, 2.2), rnd(0.11, 0.28), 0.0008, rnd(0.006, 0.016));
       }
     },
+    catMeow(v, t, p) {                            // lämmin, ilmeikäs kissan maukaisu ("m-i-a-u")
+      const dur = rnd(0.32, 0.44);
+      const end = t + dur + 0.03;
+      const f0 = rnd(420, 520) * p;
+      const fp = Math.pow(p, 0.35);
+      const bus = gain(v, 1);
+      const oSaw = osc(v, 'sawtooth', f0 * 0.88, t, end);
+      const oTri = osc(v, 'triangle', f0 * 0.88, t, end);
+      oTri.detune.value = 4;
+      const fPeak = f0 * rnd(1.14, 1.22);
+      const fEnd = f0 * rnd(0.75, 0.82);
+      const oscs = [oSaw, oTri];
+      for (let i = 0; i < oscs.length; i++) {
+        const fr = oscs[i].frequency;
+        fr.setValueAtTime(f0 * 0.88, t);
+        fr.exponentialRampToValueAtTime(fPeak, t + dur * 0.36);
+        fr.exponentialRampToValueAtTime(f0 * 1.05, t + dur * 0.68);
+        fr.exponentialRampToValueAtTime(fEnd, t + dur);
+      }
+      const vib = osc(v, 'sine', rnd(5.5, 6.8), t, end);
+      mix(v, vib, f0 * 0.012, oSaw.frequency);
+      mix(v, vib, f0 * 0.012, oTri.frequency);
+      mix(v, oSaw, 0.55, bus);
+      mix(v, oTri, 0.55, bus);
+      const b1 = filt(v, 'bandpass', clamp(450 * fp, 120, 4000), 3.6);
+      b1.frequency.setValueAtTime(clamp(450 * fp, 120, 4000), t);
+      b1.frequency.exponentialRampToValueAtTime(clamp(540 * fp, 140, 4500), t + dur * 0.18);
+      b1.frequency.exponentialRampToValueAtTime(clamp(850 * fp, 180, 5500), t + dur * 0.46);
+      b1.frequency.exponentialRampToValueAtTime(clamp(500 * fp, 130, 4200), t + dur);
+      const b2 = filt(v, 'bandpass', clamp(1500 * fp, 300, 7000), 4.8);
+      b2.frequency.setValueAtTime(clamp(1500 * fp, 300, 7000), t);
+      b2.frequency.exponentialRampToValueAtTime(clamp(1920 * fp, 400, 8000), t + dur * 0.22);
+      b2.frequency.exponentialRampToValueAtTime(clamp(1520 * fp, 320, 7000), t + dur * 0.56);
+      b2.frequency.exponentialRampToValueAtTime(clamp(1240 * fp, 280, 6000), t + dur);
+      const lp = filt(v, 'lowpass', clamp(2400 * fp, 900, 3800), 0.6);
+      const g = gain(v, 0);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.42, t + 0.035);
+      g.gain.linearRampToValueAtTime(0.95, t + dur * 0.30);
+      g.gain.linearRampToValueAtTime(0.66, t + dur * 0.72);
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      bus.connect(b1); bus.connect(b2);
+      mix(v, b1, 1.0, lp);
+      mix(v, b2, 0.5, lp);
+      lp.connect(g); g.connect(v.out);
+      nperc(v, v.out, t, 'bandpass', clamp(1400 * fp, 400, 4000), 1.6, 0.045, 0.015, 0.028);
+    },
+    catPurr(v, t, p) {                            // pehmeä, kotoisa kissan kehräys
+      const dur = rnd(0.65, 0.85);
+      const end = t + dur + 0.03;
+      const f0 = rnd(65, 80) * p;
+      const fp = Math.pow(p, 0.35);
+      const g = gain(v, 0);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.46, t + dur * 0.28);
+      g.gain.linearRampToValueAtTime(0.42, t + dur * 0.68);
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      g.connect(v.out);
+      const am = gain(v, 0.62);
+      am.connect(g);
+      mix(v, osc(v, 'sine', rnd(24.5, 27.5), t, end), 0.36, am.gain);
+      const lp = filt(v, 'lowpass', clamp(240 * Math.pow(p, 0.5), 120, 600), 0.8);
+      lp.connect(am);
+      const oTri = osc(v, 'triangle', f0, t, end);
+      const oSaw = osc(v, 'sawtooth', f0, t, end);
+      oSaw.detune.value = 5;
+      const oscs = [oTri, oSaw];
+      for (let i = 0; i < oscs.length; i++) {
+        const fr = oscs[i].frequency;
+        fr.setValueAtTime(f0, t);
+        fr.linearRampToValueAtTime(f0 * 1.04, t + dur * 0.45);
+        fr.linearRampToValueAtTime(f0 * 0.96, t + dur);
+      }
+      mix(v, oTri, 0.65, lp);
+      mix(v, oSaw, 0.28, lp);
+      const bp = filt(v, 'bandpass', clamp(220 * fp, 120, 520), 1.3);
+      bp.frequency.setValueAtTime(clamp(195 * fp, 120, 480), t);
+      bp.frequency.linearRampToValueAtTime(clamp(325 * fp, 160, 680), t + dur * 0.45);
+      bp.frequency.linearRampToValueAtTime(clamp(190 * fp, 120, 480), t + dur);
+      mix(v, noise(v, t, end, brownBuf), 0.52, bp);
+      mix(v, noise(v, t, end), 0.14, bp);
+      bp.connect(am);
+    },
+    catChirp(v, t, p) {                           // lyhyt, nouseva kissan "mrrp!"-trilli
+      const dur = rnd(0.16, 0.22);
+      const end = t + dur + 0.025;
+      const f0 = rnd(345, 385) * p;
+      const f1 = f0 * rnd(1.72, 1.86);
+      const fp = Math.pow(p, 0.35);
+      const bus = gain(v, 1);
+      const oTri = osc(v, 'triangle', f0, t, end);
+      const oSaw = osc(v, 'sawtooth', f0, t, end);
+      oSaw.detune.value = 4;
+      const oscs = [oTri, oSaw];
+      for (let i = 0; i < oscs.length; i++) {
+        const fr = oscs[i].frequency;
+        fr.setValueAtTime(f0, t);
+        fr.exponentialRampToValueAtTime(f1, t + dur * 0.88);
+        fr.exponentialRampToValueAtTime(f1 * 1.04, t + dur);
+      }
+      const lfo = osc(v, 'sine', rnd(26, 30), t, end);
+      mix(v, lfo, f0 * 0.045, oTri.frequency);
+      mix(v, lfo, f0 * 0.045, oSaw.frequency);
+      mix(v, oTri, 0.65, bus);
+      mix(v, oSaw, 0.35, bus);
+      const bp = filt(v, 'bandpass', clamp(800 * fp, 300, 3200), 1.8);
+      bp.frequency.setValueAtTime(clamp(780 * fp, 300, 3000), t);
+      bp.frequency.exponentialRampToValueAtTime(clamp(1450 * fp, 450, 4500), t + dur);
+      const lp = filt(v, 'lowpass', clamp(2400 * fp, 900, 4200), 0.6);
+      const am = gain(v, 0.72);
+      mix(v, lfo, 0.26, am.gain);
+      const g = gain(v, 0);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.68, t + 0.022);
+      g.gain.linearRampToValueAtTime(0.75, t + dur * 0.65);
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      bus.connect(bp);
+      mix(v, bp, 0.9, lp);
+      mix(v, bus, 0.32, lp);
+      lp.connect(am); am.connect(g); g.connect(v.out);
+    },
+    prisonDoor(v, t, p) {                         // raskas rautaportin pamahdus, kahleet ja lukkosalpa (~0.85s)
+      p *= rnd(0.97, 1.03);
+      const out = v.out;
+      const lp = filt(v, 'lowpass', 5800, 0.6);
+      lp.connect(out);
+      operc(v, out, t, 'sine', 130 * p, 36 * p, 0.14, 0.62, 0.002, 0.12);
+      nperc(v, out, t, 'lowpass', 520 * p, 0.8, 0.5, 0.001, 0.045);
+      nperc(v, out, t, 'bandpass', 1600 * p, 0.9, 0.38, 0.001, 0.025);
+      partials(v, lp, t, 240 * p, [1, 1.004, 1.53, 2.18, 2.89, 3.74, 4.92],
+        [0.28, 0.12, 0.22, 0.17, 0.12, 0.08, 0.05], [0.22, 0.2, 0.16, 0.12, 0.09, 0.06, 0.04], 1);
+      // kilisevät rautakahleet
+      nperc(v, out, t + 0.09, 'highpass', 4200 * p, 0.8, 0.24, 0.0005, 0.014);
+      nperc(v, out, t + 0.17, 'bandpass', 3600 * p, 1.8, 0.22, 0.0005, 0.016);
+      nperc(v, out, t + 0.27, 'highpass', 4800 * p, 0.9, 0.18, 0.0005, 0.012);
+      metalClink(v, out, t + 0.14, 1520 * p, 0.17);
+      metalClink(v, out, t + 0.24, 1890 * p, 0.14);
+      // raskas lukkosalvan napsahdus
+      const tb = t + 0.36;
+      nperc(v, out, tb, 'bandpass', 2400 * p, 1.4, 0.42, 0.0008, 0.014);
+      nperc(v, out, tb + 0.035, 'bandpass', 1800 * p, 1.8, 0.32, 0.0008, 0.016);
+      operc(v, out, tb, 'triangle', 320 * p, 110 * p, 0.04, 0.36, 0.001, 0.045);
+      partials(v, lp, tb, 680 * p, [1, 2.24, 3.61], [0.2, 0.12, 0.06], [0.09, 0.06, 0.035], 1);
+    },
+    gameOver(v, t, p) {                           // synkkä keskiaikainen tuomiokello ja fryyginen vaskisointu (~1.6s)
+      const out = v.out;
+      const steps = [
+        [0, [50], 0.34, 0.12, 0.34],
+        [0.38, [51], 0.38, 0.14, 0.36],
+        [0.80, [38, 45], 0.82, 0.42, 0.34],
+      ];
+      for (let i = 0; i < steps.length; i++) {
+        const t0 = t + steps[i][0], midis = steps[i][1], gate = steps[i][2], rel = steps[i][3], pk = steps[i][4];
+        for (let j = 0; j < midis.length; j++) {
+          const f = mtof(midis[j]) * p;
+          const g = gain(v, 0);
+          g.connect(out);
+          const end = envASR(g.gain, t0, pk, 0.04, 0.22, 0.72, gate, rel);
+          const lp = filt(v, 'lowpass', Math.min(f * 3.2, 1100), 1.0);
+          lp.frequency.setValueAtTime(Math.min(f * 1.4, 480), t0);
+          lp.frequency.linearRampToValueAtTime(Math.min(f * 3.2, 1100), t0 + 0.07);
+          lp.frequency.setTargetAtTime(Math.min(f * 1.3, 420), t0 + 0.1, 0.32);
+          lp.connect(g);
+          const s1 = osc(v, 'sawtooth', f, t0, end); s1.detune.value = -7;
+          const s2 = osc(v, 'sawtooth', f, t0, end); s2.detune.value = 7;
+          mix(v, s1, 0.45, lp);
+          mix(v, s2, 0.45, lp);
+          mix(v, osc(v, 'triangle', f / 2, t0, end), 0.35, lp);
+        }
+      }
+      instBell(v, out, t, mtof(50) * p, 0.55, 0.16);
+      instBell(v, out, t + 0.38, mtof(51) * p, 0.55, 0.17);
+      instBell(v, out, t + 0.80, mtof(50) * p, 1.0, 0.2);
+      instBell(v, out, t + 0.82, mtof(45) * p, 1.0, 0.14);
+      operc(v, out, t + 0.80, 'sine', 92 * p, 36 * p, 0.18, 0.35, 0.005, 0.28);
+    },
   };
 
   // uudelleenlaukaisun minimiväli samalle efektille (s)
@@ -873,7 +1054,8 @@
     happy: 0.3, bell: 0.25, dayEnd: 0.8, crack: 0.1, bellows: 0.12, grind: 0.1, door: 0.3,
     scroll: 0.08, buy: 0.1, rivet: 0.04, engrave: 0.06, weld: 0.1, flux: 0.1,
     fanfare: 0.5, gemSet: 0.04, gemCrack: 0.08, crownFail: 0.6, woodHit: 0.045, polishSpark: 0.08,
-    pour: 0.22, moldBreak: 0.08 };
+    pour: 0.22, moldBreak: 0.08, catMeow: 0.22, catPurr: 0.45, catChirp: 0.16,
+    prisonDoor: 0.4, gameOver: 0.8 };
 
   // ---------------------------------------------------------------------------
   // Loopit: builder(v, t) rakentaa jatkuvat lähteet v.out:iin ja palauttaa tason
@@ -1315,25 +1497,110 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Automaattinen kappaleen valinta (S.tickers)
+  // Automaattinen kappaleen valinta ja soittolistojen kierto (S.tickers)
   // ---------------------------------------------------------------------------
-  function autoChoice() {
+  const POOLS = {
+    shop: ['shop', 'shop2', 'shop3'],
+    rain: ['rain', 'shop3'],
+    snow: ['snow', 'shop2'],
+    forge: ['forge', 'forge2', 'forge3'],
+    evening: ['evening', 'evening2'],
+  };
+
+  function trackIds() {
+    const tracks = S.musicTracks;
+    if (!tracks) return [];
+    if (Array.isArray(S.musicOrder) && S.musicOrder.length) {
+      return S.musicOrder.filter((id) => !!tracks[id]);
+    }
+    return Object.keys(tracks);
+  }
+  function trackInfo(id) {
+    const k = id != null ? id : api.current;
+    if (!k) return null;
+    const tr = S.musicTracks && S.musicTracks[k];
+    return {
+      id: k,
+      title: (tr && tr.title) || k,
+      group: (tr && tr.group) || k,
+    };
+  }
+  function trackList() {
+    return trackIds().map((id) => trackInfo(id));
+  }
+
+  function poolTracks(ctx) {
+    const list = POOLS[ctx];
+    if (!list) return null;
+    const tracks = S.musicTracks;
+    const avail = tracks ? list.filter((id) => !!tracks[id]) : list;
+    return avail.length ? avail : null;
+  }
+
+  function autoContext() {
     const sc = S.scene;
     if (sc === 'title') return 'title';
     if (sc === 'kingEnd') return 'king';
+    if (sc === 'kingPrison') return 'prison';
+    const c = S.shop && S.shop.current;
     if (sc === 'shop') {
-      const c = S.shop && S.shop.current;
       if (c && c.king) return 'king';
-      return c && c.merchant ? 'merchant' : 'shop';
+      if (c && c.merchant) return 'merchant';
+      if (c && (c.special || (c.customer && c.customer.typeId === 'noble'))) return 'noble';
+      const wt = S.weather && typeof S.weather.current === 'function' ? S.weather.current().type : null;
+      if (wt === 'rain' || wt === 'storm') return 'rain';
+      if (wt === 'snow') return 'snow';
+      return 'shop';
     }
-    if (sc === 'forge') return 'forge';
+    if (sc === 'forge') {
+      if (c && (c.king || c.special)) return 'masterwork';
+      return 'forge';
+    }
     if (sc === 'dayEnd' || sc === 'upgrades' || sc === 'recipes') return 'evening';
     return undefined;                               // tuntematon näkymä: pidä nykyinen
   }
+
+  function autoChoice() {
+    const ctx = autoContext();
+    if (ctx === undefined) return undefined;
+    const day = (S.state && Number(S.state.day)) || 1;
+    if (lastDay >= 0 && day !== lastDay) {
+      // Uusi päivä: vaihda seuraava kaupan ja illan kappale; sääpäivä alkaa aina sääkappaleella
+      const sp = poolTracks('shop');
+      if (sp) poolIdx.shop = ((poolIdx.shop || 0) + 1) % sp.length;
+      const ep = poolTracks('evening');
+      if (ep) poolIdx.evening = ((poolIdx.evening || 0) + 1) % ep.length;
+      poolIdx.rain = 0;
+      poolIdx.snow = 0;
+    }
+    lastDay = day;
+
+    const pool = poolTracks(ctx);
+    if (!pool) {
+      lastCtx = ctx;
+      return ctx;
+    }
+    // Pajaan palatessa uusi taontakappale joka työlle (ensimmäisellä kerralla indeksi 0)
+    if (ctx === 'forge' && lastCtx !== 'forge') {
+      if (poolSeen.forge) poolIdx.forge = ((poolIdx.forge || 0) + 1) % pool.length;
+      poolSeen.forge = true;
+    }
+    // Kahden täyden kierron jälkeen vaihdetaan sulavasti saman tunnelman seuraavaan kappaleeseen
+    if (lastCtx === ctx && pool.length > 1 && curInst && !curInst.stopAt && curInst.id === pool[(poolIdx[ctx] || 0) % pool.length]) {
+      if (curInst.k >= curInst.prep.steps * 2) {
+        poolIdx[ctx] = ((poolIdx[ctx] || 0) + 1) % pool.length;
+      }
+    }
+    lastCtx = ctx;
+    return pool[(poolIdx[ctx] || 0) % pool.length];
+  }
+
   function autoTick() {
     try {
-      const want = autoChoice();
-      if (want !== undefined && want !== lastAuto) { lastAuto = want; music(want); }
+      if (autoMode) {
+        const want = autoChoice();
+        if (want !== undefined && want !== lastAuto) { lastAuto = want; music(want); }
+      }
       const d = S.scene === 'forge' ? FORGE_DUCK : 1;
       if (d !== duck) { duck = d; applyMusic(0.4); }
     } catch (e) { /* hiljaa */ }
@@ -1428,10 +1695,31 @@
     try { if (kind === 'music') applyMusic(0.05); else applySfx(); } catch (e) { /* */ }
   }
 
+  function isAuto() { return autoMode; }
+  function setAuto(on) {
+    autoMode = !!on;
+    if (autoMode) {
+      lastAuto = undefined;
+      autoTick();
+    }
+  }
+  function stepTrack(dir) {
+    const ids = trackIds();
+    if (!ids.length) return null;
+    autoMode = false;
+    const idx = ids.indexOf(api.current);
+    const next = ids[(idx < 0 ? 0 : idx + (dir < 0 ? -1 : 1) + ids.length) % ids.length];
+    music(next);
+    return next;
+  }
+
   const api = S.audio = {
     muted: settings.muted,
     current: null,
     unlock, sfx, loop, toggleMute, getVol, setVol, setMuted, music,
+    list: trackList, trackInfo, isAuto, setAuto,
+    nextTrack: () => stepTrack(1),
+    prevTrack: () => stepTrack(-1),
   };
 
   // automaattinen kappaleen valinta jo latauksessa (soi vasta unlockin jälkeen)
