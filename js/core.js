@@ -1228,7 +1228,7 @@ window.S = window.S || {};
     shop_welcome: {
       title: 'Tervetuloa Sepän pajaan!',
       hl: { x: 400, y: 38, w: 228, h: 184 },
-      lines: 'Asiakas tilaa esineen tiskin takana. Tilauskortissa näet esineen ja toiveet, yläpalkissa asiakkaan kärsivällisyyden. Klikkaa "Otan työn" aloittaaksesi takomisen!',
+      lines: 'Asiakas tilaa esineen tiskin takana. Tilauskortissa näet esineen ja toiveet, yläpalkissa asiakkaan kärsivällisyyden. Jos kestää liian kauan, asiakas hermostuu ja lähtee vihaisena (maine laskee)! Klikkaa "Otan työn" aloittaaksesi.',
     },
     forge_material: {
       title: '1. Materiaalin valinta',
