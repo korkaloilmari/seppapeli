@@ -1508,9 +1508,199 @@
   }
 
   // ------------------------------------------------------------------
+  // Tallennukset-dialogi (alkuvalikko, kaupan taukovalikko, päivän loppu)
+  // ------------------------------------------------------------------
+  const sav = { open: false, mode: 'load', slots: [], confirm: null, lock: 0 };
+
+  function saveSlotCount() {
+    const n = S.save && typeof S.save.SLOTS === 'number' ? S.save.SLOTS : 5;
+    return n > 0 ? n : 5;
+  }
+  function saveHasAny() {
+    if (!S.save) return false;
+    if (typeof S.save.hasAny === 'function') return !!safe(() => S.save.hasAny(), false);
+    if (typeof S.save.list === 'function') {
+      const a = safe(() => S.save.list(), null);
+      if (Array.isArray(a)) return a.some(Boolean);
+    }
+    return typeof S.save.has === 'function' ? !!safe(() => S.save.has(), false) : false;
+  }
+  function saveList() {
+    const n = saveSlotCount();
+    if (S.save && typeof S.save.list === 'function') {
+      const a = safe(() => S.save.list(), null);
+      if (Array.isArray(a)) {
+        const out = [];
+        for (let i = 0; i < n; i++) out.push(a[i] || null);
+        return out;
+      }
+    }
+    const out = new Array(n).fill(null);
+    if (S.save && typeof S.save.has === 'function' && safe(() => S.save.has(), false)) {
+      const s = safe(() => S.save.load(), null);
+      if (s) {
+        out[0] = {
+          slot: 0, day: s.day || 1, clock: s.clock != null ? s.clock : DAY_START,
+          money: s.money || 0, rep: s.rep || 0, royalTitle: s.royalTitle || null,
+          kingChallenge: s.kingChallenge || null, savedAt: 0, label: '',
+        };
+      }
+    }
+    return out;
+  }
+  function fmtSavedAt(ts) {
+    if (!(ts > 0)) return '';
+    try {
+      const d = new Date(ts);
+      if (!isFinite(d.getTime())) return '';
+      return pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '. ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    } catch (e) {
+      return '';
+    }
+  }
+  function openSaves(mode) {
+    sav.open = true;
+    sav.mode = mode === 'both' ? 'both' : 'load';
+    sav.confirm = null;
+    sav.lock = (S.time && S.time.frame) || 0;
+    sav.slots = saveList();
+  }
+  function closeSaves() {
+    sav.open = false;
+    sav.confirm = null;
+  }
+  function refreshSaves() {
+    sav.slots = saveList();
+    if (S.scene === 'title') refreshTitleInfo();
+  }
+  function saveToSlot(i) {
+    if (!S.state) return;
+    const label = 'Päivä ' + (S.state.day || 1) + (S.scene === 'dayEnd' ? ' ilta' : ' ' + clockStr(S.state.clock));
+    let ok = false;
+    if (S.save && typeof S.save.saveSlot === 'function') ok = !!safe(() => S.save.saveSlot(i, label), false);
+    if (ok) {
+      sfx('scroll');
+      S.floatText('Tallennettu paikkaan ' + i + '!', S.W / 2, 60, COL.gold);
+      sav.confirm = null;
+      refreshSaves();
+    } else {
+      sfx('error');
+      S.floatText('Tallennus epäonnistui', S.W / 2, 60, COL.red);
+    }
+  }
+  function loadFromSlot(i) {
+    let s = null;
+    if (S.save && typeof S.save.loadSlot === 'function') s = safe(() => S.save.loadSlot(i), null);
+    else if (i === 0 && S.save && typeof S.save.load === 'function') s = safe(() => S.save.load(), null);
+    if (!s) {
+      sfx('error');
+      S.floatText('Lataus epäonnistui', S.W / 2, 60, COL.red);
+      refreshSaves();
+      return;
+    }
+    S.state = s;
+    ensureState();
+    hudMoney = null;
+    resetShop();
+    closeSaves();
+    closeSettings();
+    sh.menu = false;
+    sfx('click');
+    S.setScene('shop', { start: true });
+  }
+  function deleteFromSlot(i) {
+    if (S.save && typeof S.save.deleteSlot === 'function') safe(() => S.save.deleteSlot(i));
+    else if (i === 0 && S.save && typeof S.save.clear === 'function') safe(() => S.save.clear());
+    sfx('click');
+    sav.confirm = null;
+    refreshSaves();
+  }
+
+  function drawSaves(ctx) {
+    if (!sav.open) return;
+    const live = ((S.time && S.time.frame) || 0) !== sav.lock;
+    dim(0.65);
+    const w = 500, h = 270, x = (S.W - w) / 2, y = (S.H - h) / 2;
+    S.panel(x, y, w, h, 'stone');
+    S.text('Tallennukset', S.W / 2, y + 10, { align: 'center', scale: 2, color: COL.gold });
+    S.rect(x + 14, y + 30, w - 28, 1, 'rgba(0,0,0,0.45)');
+    S.rect(x + 14, y + 31, w - 28, 1, 'rgba(255,235,210,0.10)');
+
+    const rx = x + 14, rw = w - 28;
+    const delW = 52, loadW = 48, saveW = 64, bgap = 4;
+    const delX = rx + rw - 6 - delW;
+    const loadX = delX - bgap - loadW;
+    const saveX = loadX - bgap - saveW;
+    const n = saveSlotCount();
+    const ry0 = y + 36, rowStep = 38, rh = 34;
+
+    for (let i = 0; i < n; i++) {
+      const m = sav.slots[i] || null;
+      const ry = ry0 + i * rowStep;
+      const by = ry + 7;
+      S.rect(rx, ry, rw, rh, i === 0 ? 'rgba(34,24,14,0.68)' : 'rgba(20,12,6,0.55)');
+      S.rect(rx, ry, rw, 1, 'rgba(255,235,210,0.08)');
+      S.rect(rx, ry + rh - 1, rw, 1, 'rgba(0,0,0,0.45)');
+
+      const slotName = i === 0 ? 'Automaattinen' : 'Paikka ' + i;
+      S.text(slotName, rx + 8, ry + 6, { color: m ? COL.gold : COL.muted });
+
+      const rightLim = (sav.mode === 'both' && i > 0) ? saveX - 6 : loadX - 6;
+      const infoX = rx + 96;
+      const infoW = Math.max(40, rightLim - infoX);
+
+      if (m) {
+        const topLine = 'Pv ' + (m.day || 1) + ' · ' + money(m.money || 0);
+        S.text(clipText(topLine, infoW), infoX, ry + 6, { color: COL.light });
+        const title = m.royalTitle || ((tierOf(m.rep || 0) || {}).name) || '';
+        const when = fmtSavedAt(m.savedAt) || (m.label ? String(m.label) : '');
+        const sub = title && when ? title + ' · ' + when : (title || when);
+        if (sub) S.text(clipText(sub, rightLim - (rx + 8)), rx + 8, ry + 19, { color: m.royalTitle ? COL.gold : COL.muted });
+      } else {
+        S.text('(Tyhjä)', infoX, ry + 6, { color: COL.dim });
+      }
+
+      if (sav.mode === 'both' && i > 0 && S.state) {
+        const cfSave = !!(sav.confirm && sav.confirm.type === 'save' && sav.confirm.slot === i);
+        if (cfSave) S.rect(saveX - 1, by - 1, saveW + 2, 22, COL.gold);
+        if (S.button('sav_s' + i, saveX, by, saveW, 20, cfSave ? 'Korvaa?' : 'Tallenna', { small: true }) && live) {
+          if (m && !cfSave) sav.confirm = { type: 'save', slot: i };
+          else saveToSlot(i);
+        }
+      }
+      if (m) {
+        if (S.button('sav_l' + i, loadX, by, loadW, 20, 'Lataa', { small: true }) && live) {
+          loadFromSlot(i);
+          return;
+        }
+        const cfDel = !!(sav.confirm && sav.confirm.type === 'del' && sav.confirm.slot === i);
+        if (cfDel) S.rect(delX - 1, by - 1, delW + 2, 22, COL.red);
+        if (S.button('sav_d' + i, delX, by, delW, 20, cfDel ? 'Varma?' : 'Poista', { small: true }) && live) {
+          if (!cfDel) sav.confirm = { type: 'del', slot: i };
+          else deleteFromSlot(i);
+        }
+      }
+    }
+
+    if (S.button('sav_close', S.W / 2 - 60, y + h - 32, 120, 22, 'Sulje (Esc)', { hotkey: 'Escape' }) && live) {
+      closeSaves();
+    }
+  }
+
+  // ------------------------------------------------------------------
   // SCENE: title
   // ------------------------------------------------------------------
-  const ti = { t: 0, confirm: false, info: null, ember: 0 };
+  const ti = { t: 0, confirm: false, info: null, hasAny: false, ember: 0 };
+
+  function refreshTitleInfo() {
+    ti.info = null;
+    ti.hasAny = saveHasAny();
+    const has = safe(() => S.save.has(), false);
+    if (has) {
+      const s = safe(() => S.save.load(), null);
+      if (s) ti.info = 'Päivä ' + (s.day || 1) + ', ' + money(s.money || 0) + ', ' + (s.royalTitle || (tierOf(s.rep || 0) || {}).name);
+    }
+  }
 
   function startNewGame() {
     safe(() => S.save.clear());
@@ -1535,14 +1725,10 @@
     enter() {
       ti.t = 0;
       ti.confirm = false;
-      ti.info = null;
-      const has = safe(() => S.save.has(), false);
-      if (has) {
-        const s = safe(() => S.save.load(), null);
-        if (s) ti.info = 'Päivä ' + (s.day || 1) + ', ' + money(s.money || 0) + ', ' + (s.royalTitle || (tierOf(s.rep || 0) || {}).name);
-      }
+      closeSaves();
+      refreshTitleInfo();
     },
-    exit() { ti.confirm = false; closeSettings(); },
+    exit() { ti.confirm = false; closeSettings(); closeSaves(); },
     update(dt) {
       ti.t += dt;
       ti.ember -= dt;
@@ -1568,22 +1754,32 @@
       drawItem(ctx, 'sword', 'steel', S.W / 2, 118, { scale: 2, quality: 100 });
 
       const has = !!ti.info;
-      const interactive = !ti.confirm && !cfg.open;
+      const hasAny = !!ti.hasAny || has;
+      const interactive = !ti.confirm && !cfg.open && !sav.open;
       const bx = S.W / 2 - 75;
-      const setY = has ? 228 : 182;   // Asetukset: Jatka-napin ja tallennustiedon alle
+      const bh = 22, gap = 4;
+      let ny = 148;
+      const yNew = ny; ny += bh + gap;
+      const yCont = has ? ny : -1;
+      if (has) ny += bh + 16;
+      const ySav = hasAny ? ny : -1;
+      if (hasAny) ny += bh + gap;
+      const ySet = ny;
       if (interactive) {
-        if (S.button('title_new', bx, 150, 150, 24, 'Uusi peli', { hotkey: has ? undefined : 'Enter' })) {
+        if (S.button('title_new', bx, yNew, 150, bh, 'Uusi peli', { hotkey: has ? undefined : 'Enter' })) {
           if (has) ti.confirm = true;
           else startNewGame();
         }
-        if (has && S.button('title_cont', bx, 182, 150, 24, 'Jatka', { hotkey: 'Enter' })) continueGame();
-        if (S.button('title_set', bx, setY, 150, 24, 'Asetukset')) openSettings();
+        if (has && S.button('title_cont', bx, yCont, 150, bh, 'Jatka', { hotkey: 'Enter' })) continueGame();
+        if (hasAny && S.button('title_saves', bx, ySav, 150, bh, 'Tallennukset')) openSaves('load');
+        if (S.button('title_set', bx, ySet, 150, bh, 'Asetukset')) openSettings();
       } else {
-        S.panel(bx, 150, 150, 24, 'dark');
-        if (has) S.panel(bx, 182, 150, 24, 'dark');
-        S.panel(bx, setY, 150, 24, 'dark');
+        S.panel(bx, yNew, 150, bh, 'dark');
+        if (has) S.panel(bx, yCont, 150, bh, 'dark');
+        if (hasAny) S.panel(bx, ySav, 150, bh, 'dark');
+        S.panel(bx, ySet, 150, bh, 'dark');
       }
-      if (has) S.text(ti.info, S.W / 2, 212, { align: 'center', color: COL.dim });
+      if (has) S.text(ti.info, S.W / 2, yCont + bh + 3, { align: 'center', color: COL.dim });
 
       const help = [
         'Ota tilauksia vastaan, tao esineet ahjolla ja alasimella',
@@ -1602,6 +1798,7 @@
         if (S.button('title_no', x + w - 150, y + 62, 130, 24, 'Peruuta', { hotkey: 'Escape' })) ti.confirm = false;
       }
       drawSettings(ctx);
+      drawSaves(ctx);
     },
   };
 
@@ -1614,6 +1811,7 @@
       ensureState();
       sh.menu = false;
       closeSettings();
+      closeSaves();
       sh.skipFrame = false;
       if (p.fromForge) {
         handleForgeReturn(p.result);
@@ -1632,10 +1830,10 @@
         }
       }
     },
-    exit() { sh.menu = false; closeSettings(); },
+    exit() { sh.menu = false; closeSettings(); closeSaves(); },
     update(dt) {
       sh.t += dt;
-      if (cfg.open) return;   // asetusdialogi käsittelee syötteen (myös Escin) draw'ssa
+      if (cfg.open || sav.open) return;   // overlay-dialogit käsittelevät syötteen (myös Escin) draw'ssa
       if (S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
       if (sh.menu) return;
       if (sh.banner > 0) sh.banner -= dt;
@@ -1742,7 +1940,7 @@
     },
     draw(ctx) {
       const t = (S.time && S.time.t) || sh.t;
-      const interactive = !sh.menu && !cfg.open;
+      const interactive = !sh.menu && !cfg.open && !sav.open;
       drawBG(ctx, t);
 
       const o = sh.order;
@@ -1820,8 +2018,9 @@
 
       S.hud(ctx);
 
-      if (sh.menu && !cfg.open) drawMenu(ctx);
+      if (sh.menu && !cfg.open && !sav.open) drawMenu(ctx);
       drawSettings(ctx);
+      drawSaves(ctx);
       sh.skipFrame = false;
     },
   };
@@ -2223,12 +2422,13 @@
 
   function drawMenu(ctx) {
     dim(0.6);
-    const w = 240, h = 164, x = (S.W - w) / 2, y = 98;
+    const w = 240, h = 196, x = (S.W - w) / 2, y = 82;
     S.panel(x, y, w, h, 'stone');
     S.text('Tauko', S.W / 2, y + 12, { align: 'center', scale: 2, color: COL.gold });
     if (S.button('menu_cont', x + 30, y + 40, w - 60, 24, 'Jatka')) { sh.menu = false; }
-    if (S.button('menu_set', x + 30, y + 72, w - 60, 24, 'Asetukset')) openSettings();
-    if (S.button('menu_quit', x + 30, y + 104, w - 60, 24, 'Tallenna ja lopeta')) {
+    if (S.button('menu_saves', x + 30, y + 72, w - 60, 24, 'Tallenna / Lataa')) openSaves('both');
+    if (S.button('menu_set', x + 30, y + 104, w - 60, 24, 'Asetukset')) openSettings();
+    if (S.button('menu_quit', x + 30, y + 136, w - 60, 24, 'Tallenna ja lopeta')) {
       sh.menu = false;
       resetShop();
       safeSave();
@@ -2236,7 +2436,7 @@
       return;
     }
     const risky = ['deliver', 'haggle'].indexOf(sh.phase) >= 0;
-    S.text(risky ? 'Kesken oleva kauppa menetetään.' : 'Esc: jatka', S.W / 2, y + 138, { align: 'center', color: risky ? COL.red : COL.dim });
+    S.text(risky ? 'Kesken oleva kauppa menetetään.' : 'Esc: jatka', S.W / 2, y + 170, { align: 'center', color: risky ? COL.red : COL.dim });
   }
 
   // ------------------------------------------------------------------
@@ -2254,6 +2454,7 @@
     enter(p) {
       p = p || {};
       ensureState();
+      closeSaves();
       const st = S.state;
       if (!p.back || !de.snap) {
         const td = st.today;
@@ -2274,7 +2475,7 @@
         de.celebrated = true;
       }
     },
-    exit() {},
+    exit() { closeSaves(); },
     update(dt) {
       de.t += dt;
       if (de.tierUp && !de.celebrated && de.t > 1.6) { de.celebrated = true; celebrate(); }
@@ -2357,19 +2558,31 @@
           S.text(hLines[i], hx + 24, hStart + i * 10, { color: COL.gold });
         }
       }
-      if (S.button('de_tools', px + 20, by, 120, 24, 'Työkalut')) {
-        S.setScene('upgrades', { from: 'dayEnd' });
-        return;
-      }
-      if (S.button('de_recipes', px + 150, by, 120, 24, 'Reseptit')) {
-        S.setScene('recipes', { from: 'dayEnd' });
-        return;
-      }
-      if (S.button('de_next', px + pw - 140, by, 120, 24, 'Seuraava päivä', { hotkey: 'Enter' })) {
-        nextDay();
-        return;
+      const interactive = !sav.open;
+      if (interactive) {
+        if (S.button('de_tools', px + 14, by, 84, 24, 'Työkalut')) {
+          S.setScene('upgrades', { from: 'dayEnd' });
+          return;
+        }
+        if (S.button('de_recipes', px + 104, by, 84, 24, 'Reseptit')) {
+          S.setScene('recipes', { from: 'dayEnd' });
+          return;
+        }
+        if (S.button('de_saves', px + 194, by, 96, 24, 'Tallennukset')) {
+          openSaves('both');
+        }
+        if (S.button('de_next', px + 296, by, 110, 24, 'Seuraava päivä', { hotkey: 'Enter' })) {
+          nextDay();
+          return;
+        }
+      } else {
+        S.panel(px + 14, by, 84, 24, 'dark');
+        S.panel(px + 104, by, 84, 24, 'dark');
+        S.panel(px + 194, by, 96, 24, 'dark');
+        S.panel(px + 296, by, 110, 24, 'dark');
       }
       S.hud(ctx);
+      drawSaves(ctx);
     },
   };
 

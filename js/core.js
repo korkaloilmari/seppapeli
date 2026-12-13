@@ -749,6 +749,7 @@ window.S = window.S || {};
   // Tila ja tallennus
   // ---------------------------------------------------------------------------
   const SAVE_KEY = 'seppa_save_v1';
+  const SAVE_SLOTS = 5;
 
   S.newState = () => ({
     version: 1, day: 1, money: 30, rep: 0,
@@ -763,6 +764,7 @@ window.S = window.S || {};
     const base = S.newState();
     if (!raw || typeof raw !== 'object' || raw.version !== 1) return null;
     for (const k of Object.keys(raw)) {
+      if (k === '_meta') continue;
       const v = raw[k];
       if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && v && typeof v === 'object') {
         base[k] = Object.assign(base[k], v);
@@ -774,10 +776,32 @@ window.S = window.S || {};
     return base;
   }
 
+  function slotKey(slot) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SAVE_SLOTS) return null;
+    return slot === 0 ? SAVE_KEY : SAVE_KEY + '_s' + slot;
+  }
+
   S.save = {
-    load() {
+    SLOTS: SAVE_SLOTS,
+    slotKey,
+    saveSlot(slot, label) {
+      const key = slotKey(slot);
+      if (!key) return false;
       try {
-        const s = window.localStorage.getItem(SAVE_KEY);
+        const payload = Object.assign({}, S.state, {
+          _meta: { savedAt: Date.now(), label: label ? String(label) : '' },
+        });
+        window.localStorage.setItem(key, JSON.stringify(payload));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+    loadSlot(slot) {
+      const key = slotKey(slot);
+      if (!key) return null;
+      try {
+        const s = window.localStorage.getItem(key);
         if (!s) return null;
         const st = mergeState(JSON.parse(s));
         if (st) S.state = st;
@@ -786,25 +810,54 @@ window.S = window.S || {};
         return null;
       }
     },
-    write() {
+    deleteSlot(slot) {
+      const key = slotKey(slot);
+      if (!key) return;
+      try { window.localStorage.removeItem(key); } catch (e) { /* ei tallennusta */ }
+    },
+    peekSlot(slot) {
+      const key = slotKey(slot);
+      if (!key) return null;
       try {
-        window.localStorage.setItem(SAVE_KEY, JSON.stringify(S.state));
-        return true;
+        const s = window.localStorage.getItem(key);
+        if (!s) return null;
+        const raw = JSON.parse(s);
+        const st = mergeState(raw);
+        if (!st) return null;
+        return {
+          slot,
+          day: st.day,
+          clock: st.clock,
+          money: st.money,
+          rep: st.rep,
+          royalTitle: st.royalTitle || null,
+          kingChallenge: st.kingChallenge || null,
+          savedAt: (raw._meta && raw._meta.savedAt) || 0,
+          label: (raw._meta && raw._meta.label) || '',
+        };
       } catch (e) {
-        return false;
+        return null;
       }
+    },
+    list() {
+      const out = [];
+      for (let i = 0; i < SAVE_SLOTS; i++) out.push(S.save.peekSlot(i));
+      return out;
+    },
+    hasAny() {
+      return S.save.list().some(Boolean);
+    },
+    load() {
+      return S.save.loadSlot(0);
+    },
+    write() {
+      return S.save.saveSlot(0, 'Automaattinen');
     },
     clear() {
-      try { window.localStorage.removeItem(SAVE_KEY); } catch (e) { /* ei tallennusta */ }
+      S.save.deleteSlot(0);
     },
     has() {
-      try {
-        const s = window.localStorage.getItem(SAVE_KEY);
-        if (!s) return false;
-        return !!mergeState(JSON.parse(s));
-      } catch (e) {
-        return false;
-      }
+      return !!S.save.peekSlot(0);
     },
   };
 

@@ -1081,7 +1081,8 @@
     finish() {
       if (F.mode !== 'phase') return;
       const avg = this.points.length ? this.points.reduce((a, b) => a + b, 0) / this.points.length : 0;
-      const score = avg + Math.min(10, this.maxCombo * 0.6);
+      const comboFrac = this.total > 0 ? clamp(this.maxCombo / this.total, 0, 1) : 0;
+      const score = avg * 0.96 + 4 * comboFrac;
       F.density = this.densSum / this.total;
       const notes = ['Täydellisiä ' + this.counts.perfect + ', hyviä ' + this.counts.good + ', huonoja ' + this.counts.bad,
         'Paras kombo x' + this.maxCombo];
@@ -1878,7 +1879,17 @@
     }
     let q = ws > 0 ? sum / ws : 50;
     for (const f of F.flaws) q -= FLAW_PEN[f] != null ? FLAW_PEN[f] : 5;
-    const quality = clamp(Math.round(q), 0, 100);
+    q = clamp(q, 0, 100);
+    // Huippulaadun tiukka mestaruuskäyrä: 75:n jälkeen jokainen piste vaatii yhä enemmän,
+    // ja tasan 100 vaatii virheettömän työn sekä täydet 100 pistettä jokaisesta vaiheesta.
+    if (q > 75) {
+      const t = (q - 75) / 25;
+      q = 75 + 25 * Math.pow(t, 1.45);
+    }
+    let allPerfect = F.flaws.length === 0 && ws > 0;
+    for (const k in W) if (sc[k] != null && sc[k] < 100) allPerfect = false;
+    for (const k of XK) if (sc[k] != null && isFinite(sc[k]) && sc[k] < 100) allPerfect = false;
+    const quality = allPerfect && q >= 99.95 ? 100 : clamp(Math.min(99, Math.floor(q + 0.35)), 0, 99);
 
     const v = (k, d) => (sc[k] != null ? sc[k] / 100 : d);
     const massRatio = (F.units / F.uIdeal) * (F.mass0 > 0 && F.finalMass != null ? F.finalMass / F.mass0 : 1);
