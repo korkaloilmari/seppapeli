@@ -427,6 +427,56 @@
     '..########################..',
   ];
 
+  // --- Laajennus 5: kampanjan erikoisesineet ---
+  const SHAPE_COURIER_SHOE = [
+    '###........###',
+    '###........###',
+    '###........###',
+    '###........###',
+    '###........###',
+    '.###......###.',
+    '.####....####.',
+    '..##########..',
+    '...########...',
+    '....######....',
+  ];
+  const SHAPE_LANCE_TIP = [
+    '.......####...................',
+    '......#########...............',
+    '###..###############..........',
+    '##########################....',
+    '##############################',
+    '##########################....',
+    '###..###############..........',
+    '......#########...............',
+    '.......####...................',
+  ];
+  const SHAPE_CHALICE = [
+    '.##############.',
+    '################',
+    '################',
+    '.##############.',
+    '..############..',
+    '....########....',
+    '......####......',
+    '.....######.....',
+    '......####......',
+    '.....######.....',
+    '...##########...',
+    '.##############.',
+  ];
+  const SHAPE_MARSHAL_BLADE = [
+    '.......####.........................',
+    '........###.........................',
+    '.###....#########################...',
+    '##################################..',
+    '####################################',
+    '##################################..',
+    '.###....#########################...',
+    '........###.........................',
+    '.......####.........................',
+  ];
+
   // Terän laskenta pohjakuviosta (ajetaan kerran latauksessa, ei riippuvuuksia).
   function rightEdge(shape) {
     const out = [];
@@ -664,6 +714,44 @@
       recipe: { price: 0, minRep: 999, source: 'king',
         desc: 'Kuninkaan jalokivin koristeltu kultakruunu.' },
     },
+
+    // --- Laajennus 5: kampanjan erikoisesineet (vain erikoishahmoille) ---
+    courierShoe: {
+      id: 'courierShoe', name: 'Kilpakenkä', part: 'kilpakengän', gen: 'kilpakengän',
+      group: 'arki', basePrice: 45, minRep: 999,
+      units: { min: 2, max: 2, ideal: 2 }, hits: 8, grind: false, time: 75,
+      shape: SHAPE_COURIER_SHOE, edge: null,
+      wishes: ['fast', 'light'],
+      stages: ['heat', 'hammer', 'shape', 'quench'],
+      recipe: null, masterOf: null, specialOnly: true,
+    },
+    lanceTip: {
+      id: 'lanceTip', name: 'Turnajaispeitsi', part: 'turnajaispeitsen', gen: 'turnajaispeitsen',
+      group: 'ase', basePrice: 110, minRep: 999,
+      units: { min: 3, max: 3, ideal: 3 }, hits: 14, grind: true, time: 140,
+      shape: SHAPE_LANCE_TIP, edge: bladeEdges(SHAPE_LANCE_TIP, 7),
+      wishes: ['sharp', 'durable'],
+      stages: ['heat', 'hammer', 'shape', 'quench', 'grind'],
+      recipe: null, masterOf: null, specialOnly: true,
+    },
+    chalice: {
+      id: 'chalice', name: 'Alttarimalja', part: 'alttarimaljan', gen: 'alttarimaljan',
+      group: 'koriste', basePrice: 160, minRep: 999,
+      units: { min: 3, max: 3, ideal: 3 }, hits: 12, grind: false, time: 180,
+      shape: SHAPE_CHALICE, edge: null,
+      wishes: ['beautiful'],
+      stages: ['heat', 'dish', 'shape', 'engrave'],
+      recipe: null, masterOf: null, specialOnly: true,
+    },
+    marshalBlade: {
+      id: 'marshalBlade', name: 'Hovimarsalkan miekka', part: 'hovimarsalkan miekan', gen: 'hovimarsalkan miekan',
+      group: 'ase', basePrice: 240, minRep: 999,
+      units: { min: 4, max: 4, ideal: 4 }, hits: 20, grind: true, time: 280,
+      shape: SHAPE_MARSHAL_BLADE, edge: bladeEdges(SHAPE_MARSHAL_BLADE, 11),
+      wishes: ['sharp', 'beautiful'],
+      stages: ['heat', 'weld', 'shape', 'quench', 'grind', 'engrave'],
+      recipe: null, masterOf: null, specialOnly: true,
+    },
   };
 
   // ---------------------------------------------------------------------------
@@ -801,10 +889,11 @@
   // MAINE
   // ---------------------------------------------------------------------------
   const REP_TIERS = [
-    { min: 0,  name: 'Kylänseppä' },
-    { min: 20, name: 'Tunnettu seppä' },
-    { min: 45, name: 'Mestariseppä' },
-    { min: 75, name: 'Kuninkaan seppä' },
+    { min: 0,   name: 'Kylänseppä' },
+    { min: 20,  name: 'Tunnettu seppä' },
+    { min: 45,  name: 'Mestariseppä' },
+    { min: 75,  name: 'Kuninkaan seppä' },
+    { min: 100, name: 'Legendaarinen seppä' },
   ];
 
   function repTier(rep) {
@@ -1212,6 +1301,72 @@
     },
   };
 
+  // ---------------------------------------------------------------------------
+  // LAAJENNUS 5: 10 PÄIVÄN KAMPANJAN ERIKOISHAHMOT (päivät 2, 4, 6, 8)
+  // ---------------------------------------------------------------------------
+  const SPECIALS = {
+    2: {
+      day: 2, id: 'courier', name: 'Sanansaattaja', title: 'Kuninkaan postiratsastaja',
+      style: 'courier', item: 'courierShoe', material: 'iron',
+      badge: 'AIKAHAASTE',
+      ruleText: 'Valmiiksi alle 1:15 · Laatu >= 60',
+      timeLimit: 75, minQuality: 60, maxFlaws: null, minSharp: null, minBeauty: null, challengeDiff: 0,
+      reward: 110, repPass: 10, repFail: -2,
+      lines: {
+        arrive: 'Huhu! Anteeksi kiire, seppä! Kuninkaan sinetöity viesti polttaa laukussa ja ori pudotti kenkänsä tienmutkaan!',
+        order: 'Taotko minulle kevyen kilpakengän? Toin oman rautaharkon mukanani, mutta kello käy: jos kenkä ei ole valmis alle 1:15 ja kelvollista työtä, myöhästyn linnasta!',
+        pass: 'Mahtavaa! Kevyt kuin tuuli ja valmis hetkessä! Tässä palkkiosi, kerron koko maantien varrella, että täällä vasara laulaa!',
+        fail: 'Voi ei, tämä ei nyt pelasta ratsuani… Aika tai jälki petti. Minun on jatkettava ontuen seuraavaan kylään!',
+        decline: 'Etkö ehdi? No voi harmi… Ei auta, minun on kokeiltava onneani seuraavalla taipaleella!',
+      },
+    },
+    4: {
+      day: 4, id: 'joustKnight', name: 'Sir Valdemar', title: 'Turnajaisritari',
+      style: 'joustKnight', item: 'lanceTip', material: 'steel',
+      badge: 'VIRHEETÖN TERÄ',
+      ruleText: '0 puutetta · Terävyys >= 78 · Laatu >= 70',
+      timeLimit: null, minQuality: 70, maxFlaws: 0, minSharp: 78, minBeauty: null, challengeDiff: 0,
+      reward: 220, repPass: 12, repFail: -3,
+      lines: {
+        arrive: 'Tervehdys, kylänseppä! Suuret turnajaiset alkavat aamunkoitteessa, ja edellinen peitsenkärkeni särkyi harjoituskentällä.',
+        order: 'Toin parasta terästä mukanani. Tao minulle turnajaispeitsi, jossa ei ole ainuttakaan puutetta ja jonka terä leikkaa tuultakin! Vain virheetön ja huipputerävä kelpaa ritarin kunnialle.',
+        pass: 'Loistavaa työtä! Katso tätä kärkeä: ei naarmuakaan, ja terä loistaa kuin jääpuikko. Tällä voitetaan turnajaiset, ota palkkiosi!',
+        fail: 'Hmph… Tässä on virheitä tai terä on liian tylsä. En voi ratsastaa kentälle tällaisella peitsellä. Pettymys, seppä.',
+        decline: 'Kieltäydytkö ritarin haasteesta? Harmillista. Etsin sepän, jonka käsi ei vapise teräksen edessä.',
+      },
+    },
+    6: {
+      day: 6, id: 'abbot', name: 'Apotti Tuomas', title: 'Luostarin apotti',
+      style: 'abbot', item: 'chalice', material: 'silver',
+      badge: 'MESTARILLINEN KAUNEUS',
+      ruleText: 'Kauneus >= 80 · Laatu >= 72',
+      timeLimit: null, minQuality: 72, maxFlaws: null, minSharp: null, minBeauty: 80, challengeDiff: 0,
+      reward: 320, repPass: 14, repFail: -3,
+      lines: {
+        arrive: 'Rauhaa pajallesi, hyvä seppä. Luostarimme juhlamessu lähestyy, ja vanha hopeamaljamme on aikojen saatossa tummunut ja kulunut.',
+        order: 'Toin luostarin aarrekammiosta puhdasta hopeaa. Tao ja kaiverra meille uusi alttarimalja, joka loistaa pyhää kauneutta. Kiirettä ei ole, mutta jäljen on oltava mestarillisen kaunista.',
+        pass: 'Taivas varjele, kuinka hieno! Hopea kimaltaa kuin aamunkaste ja kaiverrus on puhdasta taidetta. Siunaus pajallesi, ja ota kiitoksemme kultana!',
+        fail: 'Voi hyvänen aika… Hopea on jalometalli, eikä tämä malja tee sille oikeutta. Emme voi nostaa tätä alttarille. Ehkä ensi kerralla, seppä.',
+        decline: 'Ymmärrän, hopea on arka metalli ja vaatii vakaata kättä. Kuljen eteenpäin rauhassa, hyvästi.',
+      },
+    },
+    8: {
+      day: 8, id: 'marshal', name: 'Hovimarsalkka', title: 'Kuninkaan hovimarsalkka',
+      style: 'marshal', item: 'marshalBlade', material: 'damascus',
+      badge: 'KUNINKAAN ESIKOE',
+      ruleText: 'Laatu >= 75 · Damaskoteräs',
+      timeLimit: null, minQuality: 75, maxFlaws: null, minSharp: null, minBeauty: null, challengeDiff: 0.5,
+      reward: 480, repPass: 16, repFail: -4,
+      lines: {
+        arrive: 'Seppä. Olen kuninkaan hovimarsalkka. Majesteetti suunnittelee suurta tilausta kahden päivän kuluttua, ja minun tehtäväni on koetella, oletko maineeseesi nähden luottamuksen arvoinen.',
+        order: 'Toin hovin varastosta aitoa damaskoterästä. Tao minulle hovimarsalkan miekka: kerrostettu, tarkasti hitsattu, hiottu ja kaiverrettu. Tämä on esikoe kuninkaan silmissä, eikä armoa anneta.',
+        pass: 'Vaikuttavaa! Damaskon aaltokuvio elää terässä ja tasapaino on moitteeton. Raportoin majesteetille, että olet valmis. Ota palkkiosi ja valmistaudu kymmenenteen päivään!',
+        fail: 'Ei riitä… Hovi vaatii parempaa kuin tämä. Pelkään pahoin, ettei majesteetti ole tyytyväinen raporttiini. Harjoittele vielä ennen kymmenettä päivää!',
+        decline: 'Vetäydytkö kuninkaan esikokeesta? Merkitsen tämän muistiin. Älä silti luule, että kuningas unohtaa pajasi.',
+      },
+    },
+  };
+
   // '{price}' -> vars.price. Puuttuva muuttuja jätetään ennalleen.
   function fmt(str, vars) {
     if (typeof str !== 'string') return '';
@@ -1239,20 +1394,23 @@
     return ITEMS[id] || MATERIALS[id] || null;
   }
 
-  // true jos id on tunnettu. Esineet/materiaalit joilla recipe on null ovat aina tunnettuja.
+  // true jos id on tunnettu. Esineet/materiaalit joilla recipe on null ovat aina tunnettuja,
+  // paitsi specialOnly-esineet, jotka eivät koskaan jää tavallisiksi resepteiksi.
   function knows(id) {
     if (id === undefined || id === null) return false;
+    const e = recipeEntry(id);
+    if (e && e.specialOnly) return false;
     const st = S.state;
     const list = st && Array.isArray(st.recipes) ? st.recipes : DEFAULT_RECIPES;
     if (list.indexOf(id) >= 0) return true;
-    const e = recipeEntry(id);
     return !!(e && !e.recipe);
   }
 
   // Lisää id:n tunnettuihin. Palauttaa true jos resepti oli uusi.
   function learn(id) {
     const st = S.state;
-    if (!st || !recipeEntry(id)) return false;
+    const e = recipeEntry(id);
+    if (!st || !e || e.specialOnly || e.royalOnly) return false;
     if (!Array.isArray(st.recipes)) st.recipes = DEFAULT_RECIPES.slice();
     if (st.recipes.indexOf(id) >= 0) return false;
     st.recipes.push(id);
@@ -1306,6 +1464,6 @@
     return out;
   }
 
-  S.data = { MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, fmt, wishScore, upgradeVal, repTier,
+  S.data = { MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, SPECIALS, fmt, wishScore, upgradeVal, repTier,
     DEFAULT_RECIPES, STAGE_NAMES, knows, learn, stagesFor, recipeList };
 })();

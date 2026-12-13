@@ -1084,6 +1084,10 @@ window.S = window.S || {};
     if (S.button('dev_start_day', px + 358, yDay, 114, 16, 'Käynnistä päivä', { small: true, active: true })) {
       st.clock = 480;
       st.today = { earned: 0, served: 0, repStart: Number(st.rep) || 0, log: [], spent: 0, visitors: 0, recipes: 0 };
+      if (st.merchant && typeof st.merchant === 'object') {
+        if (st.merchant.checked === st.day) st.merchant.checked = 0;
+        if (st.merchant.day === st.day) st.merchant.day = 0;
+      }
       S.devOpen = false;
       ui.activeId = null;
       clearFrameInput();
@@ -1186,10 +1190,12 @@ window.S = window.S || {};
       }
       S.floatText(added > 0 ? ('Opittu ' + added + ' reseptiä!') : 'Kaikki reseptit jo opittu', S.W / 2, yBot - 6, '#9be36a');
     }
-    if (S.button('dev_reset_king', px + 164, yBot, 122, 24, 'Nollaa kuningas')) {
+    if (S.button('dev_reset_king', px + 164, yBot, 122, 24, 'Nollaa haasteet')) {
       st.kingChallenge = null;
       st.royalTitle = null;
-      S.floatText('Kuningas nollattu', S.W / 2, yBot - 6, '#f0c050');
+      st.specialsDone = {};
+      st.merchant = { day: 0, checked: 0, due: 0 };
+      S.floatText('Haasteet nollattu!', S.W / 2, yBot - 6, '#f0c050');
     }
     if (S.button('dev_save', px + 294, yBot, 108, 24, 'Tallenna')) {
       const ok = S.save && S.save.write ? S.save.write() : false;
