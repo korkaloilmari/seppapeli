@@ -1480,8 +1480,14 @@
       const m = F.mat, { tol, tolT } = this.tols();
       const qt = m.quench.temp, qtime = m.quench.time;
       const dev = this.hPl - qt, devT = this.tDip - qtime;
-      const tempS = 1 - clamp((Math.abs(dev) - tol) / 0.16, 0, 1);
-      const timeS = 1 - clamp((Math.abs(devT) - tolT) / (0.8 + 0.3 * qtime), 0, 1);
+      const ad = Math.abs(dev), at = Math.abs(devT);
+      // 100 vaatii tarkan napakympin molemmissa (lämpö +-0.004, aika +-0.03 s); vihreän ikkunan reuna ~82
+      const tempS = ad <= tol
+        ? 1 - 0.18 * Math.pow(clamp((ad - 0.004) / Math.max(0.006, tol - 0.004), 0, 1), 1.1)
+        : 0.82 * (1 - clamp((ad - tol) / 0.14, 0, 1));
+      const timeS = at <= tolT
+        ? 1 - 0.18 * Math.pow(clamp((at - 0.03) / Math.max(0.04, tolT - 0.03), 0, 1), 1.1)
+        : 0.82 * (1 - clamp((at - tolT) / (0.65 + 0.25 * qtime), 0, 1));
       const notes = [];
       const oil = this.medium === 'oil';
       let brittle = 0, soft = 0;
@@ -1503,7 +1509,7 @@
       F.brittle = brittle; F.soft = soft;
       F.quenchMedium = this.medium;
       if (!notes.length) notes.push('Täsmälleen oikein!');
-      notes.unshift((oil ? 'Öljyssä ' : 'Upotus ') + this.tDip.toFixed(1) + ' s (tavoite ' + qtime.toFixed(1) + ' s)');
+      notes.unshift((oil ? 'Öljyssä ' : 'Upotus ') + this.tDip.toFixed(2) + ' s (tavoite ' + qtime.toFixed(1) + ' s)');
       this.score = score; this.notes = notes;
       floatT(notes[1], 310, 140, score >= 70 ? '#9fe07a' : '#ffb347');
     },
