@@ -1306,6 +1306,142 @@
         'Huhu kiertää kylällä: huomenna pajaan saapuu itse kuningas...',
       ],
     },
+
+    // --- Laajennus 7: tilauskeskustelu ja taktinen myyntipuhe ---
+    talk: {
+      purpose: {
+        light: [
+          'Kannan tätä mukanani pitkät päivät, kevyt olisi kullanarvoinen.',
+          'Lähden pitkälle taipaleelle. Jos tämä painaa liikaa, selkäni katkeaa.',
+          'Tarvitsen ketterän kalun aamusta iltaan - keveys ratkaisee kaiken.',
+          'Käteni väsyy jo ajatuksesta. Tee siitä niin kevyt kuin taidat!',
+        ],
+        sharp: [
+          'Lähden susimetsään - terän on leikattava kerralla!',
+          'Tällä ei saa jäädä sahaamaan. Haluan terän, joka puraisee heti.',
+          'Edellinen työkalu oli tylsä kuin kapakan puulusikka. Nyt tarvitaan terävyyttä!',
+          'Metsänreunassa ei ole varaa toiseen iskuun. Hio tämä huipputeräväksi.',
+        ],
+        durable: [
+          'Tämä joutuu kovaan käyttöön, kestävyys on kaikkein tärkeintä.',
+          'Kivikko ja pakkanen eivät armoa tunne. Lujaa tekoa sen olla pitää.',
+          'Meidän suvussa kalut periytyvät isältä pojalle - tee kestävä!',
+          'En halua palata ensi kuussa korjauttamaan. Kestävyys ennen kaikkea.',
+        ],
+        beautiful: [
+          'Tulee juhlapöytään ja vieraiden nähtäväksi - kauneus ratkaisee.',
+          'Aion esitellä tätä markkinoilla. Kiilto ja siisti muoto ovat pääasia.',
+          'Pitäjän hienoin väki katsoo tätä tarkkaan. Tee siitä oikea katseenvangitsija.',
+          'Tämä menee lahjaksi tärkeälle ihmiselle - kauneudesta en tingi.',
+        ],
+        fast: [
+          'Kärryt odottavat jo portilla, kiire on kova!',
+          'Päivänvalo karkaa ja matkaa on vielä peninkulma. Tee niin ripeästi kuin voit!',
+          'Hevoseni potkii jo maata ulkona. Mitä nopeammin valmis, sen parempi.',
+          'Aikaa ei ole tuhlattavaksi - kiire painaa päälle!',
+        ],
+        none: [
+          'Ihan arkikäyttöön vain, peruslaatu riittää.',
+          'Tavalliseen päivän askareeseen. Ei mitään erikoisia koukeroita.',
+          'Kunhan toimii niin kuin pitääkin, olen tyytyväinen.',
+          'Ei mitään ihmeellistä tarvetta - kunnollinen perusjälki riittää mainiosti.',
+        ],
+      },
+      budget: {
+        high: [
+          'Rahasta ei ole pulaa, jos työ on mestarillista.',
+          'Kukkaroni on painava tänään. Hyvästä jäljestä maksan avokätisesti.',
+          'Älä säästele vaivaa - kultaa ja hopeaa löytyy, kunhan laatu vakuuttaa.',
+          'En katso markkoja, kun haen parasta. Tee kunnolla, niin palkitsen hyvin.',
+        ],
+        mid: [
+          'Maksan reilun hinnan kunnon työstä.',
+          'Kohtuullinen kukkaro, kohtuullinen hinta. Eiköhän me sopuun päästä.',
+          'En ole rikas mutta en rutiköyhä. Rehellinen hinta rehellisestä työstä.',
+          'Kyllä tästä kunnon palkkio irtoaa, kunhan et pyydä kuuta taivaalta.',
+        ],
+        low: [
+          'Pussi on ohut, joten pidä kulut kurissa.',
+          'Kylmä talvi söi säästöt. Jokainen markka on laskettu tarkkaan.',
+          'Ei ole paljoa varaa tuhlata, seppä. Yksinkertainen ja edullinen riittää.',
+          'Kukkaroni kaikuu tyhjyyttään, joten älä odota ihmeitä hinnassa.',
+        ],
+      },
+      rumor: {
+        general: [
+          'Kuulin kapakassa, että myllärin aasi söi voudin verokirjan. Koko kylä nauroi!',
+          'Suden jälkiä näkyi taas metsänlaidassa. Vartijat teroittavat keihäitään.',
+          'Leipuri poltti aamulla kolme uunillista leipää, mutta syytti tuulta.',
+          'Naapurikylän seppä kuulemma taivutti hevosenkengän vahingossa solmuun.',
+          'Kaivolla puhuttiin, että kevät tulee tänä vuonna etuajassa - tai sitten myöhässä.',
+          'Majatalon isäntä laimensi olutta taas. Kohta juodaan pelkkää kaivovettä.',
+          'Torilla kierteli eilen silmänkääntäjä, joka kadotti kahden kauppiaan kukkarot.',
+          'Kirkonkello kumahti yöllä itsestään. Pappi sanoo tuuleksi, mummot kummitukseksi.',
+        ],
+        merchant: [
+          'Maantiellä näkyi jo kiertelevän kauppiaan kärry! Huomenna lienee taas harvinaisia oppeja tarjolla.',
+          'Kuulin torilla, että se kiertelevä kauppias saapuu huomenna kylään uusien kääröjensä kanssa.',
+          'Kauppiaan hevonen tunnistettiin jo majatalon tallissa - huomenna hän kolkuttaa pajaasi.',
+          'Huomenna kannattaa pitää kukkaro valmiina: kiertelevä kauppias tuo kuulemma uusia reseptejä!',
+        ],
+        special: [
+          'Kylällä supistaan, että huomenna pajaan saapuu arvovaltainen erikoisvieras vaativalle asialle.',
+          'Majatalossa liikkui huhu tärkeästä matkalaisesta, joka etsii huomenna seudun taitavinta seppää.',
+          'Huomenna ei ole tavallinen päivä - kuulin, että erikoinen tilaus on jo matkalla pajaasi.',
+          'Pidä ahjo kuumana huomisaamuna! Kylän porteilla puhuttiin merkittävästä vieraasta.',
+        ],
+        king: [
+          'Koko kylä kuhisee! Kuninkaan airuet ratsastivat ohi - itse majesteetti saapuu pajaasi huomenna!',
+          'Oletko kuullut? Huomenna itse kuningas astuu pajasi kynnyksen yli suuren tehtävän kanssa!',
+          'Linnasta tuli sana: huomenna kuningas koettelee taitojasi. Tästä puhutaan vuosisatoja!',
+          'Kiillota alasin ja lakaise lattia, seppä - huomenna vieraaksesi saapuu itse kuningas!',
+        ],
+      },
+      pitch: {
+        craftOk: [
+          'Totta puhut - katso tätä viimeistelyä! Maksan mielelläni hieman enemmän.',
+          'Hmm… täytyy myöntää, että työnjälki on ensiluokkaista. Korotan tarjoustani.',
+          'Kyllä, tämä tuntuu kädessä aidolta mestarintyöltä. Olkoon menneeksi, nostan hintaa!',
+          'Tällaista tarkkuutta ei näe joka pajassa. Ansaitset paremman palkkion.',
+        ],
+        craftFail: [
+          'Vai mestarillista? Minähän näen kolhut paljaalla silmällä!',
+          'Älä nyt naurata, seppä. Tämä jälki ei kyllä lisähintaa ansaitse.',
+          'Katsoitko itse tätä valossa? Työnjäljellä et tätä minulle myy.',
+          'Hmph. Kehut työtäsi liikaa - jälki puhuu toista kieltä.',
+        ],
+        matOk: [
+          'Totta tosiaan, tämä ei ole mitään halpaa kylärautaa. Voin joustaa hinnassa.',
+          'Arvokas metalli ja pitkä vaiva näkyvät kyllä. Ymmärrän, miksi pyydät enemmän.',
+          'Hyvä huomio - tällaisen metallin työstö vaatii taitoa. Olen valmis neuvottelemaan.',
+          'Kieltämättä kelpo ainesta ja kova työ takana. Pehmenen hieman tinkimisessä.',
+        ],
+        matFail: [
+          'Tavallista rautaa tämä vain on, älä yritä kääriä sitä kullaksi!',
+          'Eihän tähän mennyt kuin hetki ja pala halpaa rautaa. Ei mene läpi.',
+          'Minä tunnen kyllä arkiraudan, kun sen näen. Turha vedota materiaaliin.',
+          'Hmph, ei tässä mitään harvinaista metallia ole. Pysyn kannassani.',
+        ],
+        bluffOk: [
+          'Ai, hovin seppäkö tekee samalla tavalla? No sittenhän tämä on todellinen löytö!',
+          'Vai vielä salainen etelän menetelmä! No hyvä on, maksan enemmän ennen kuin muut ehtivät.',
+          'Todellako näin harvinainen kappale? Siinä tapauksessa nostan tarjoustani heti!',
+          'Heh, vakuutit minut! En halua jäädä ilman tällaista harvinaisuutta.',
+        ],
+        bluffFail: [
+          'Luuletko minua hölmöksi?! Älä yritä puijata rehellistä asiakasta!',
+          'Puhdasta pötyä! Tuollaisesta höpötyksestä hinta vain laskee!',
+          'Minua ei nenästä vedetä, seppä! Olen kiertänyt monet markkinat.',
+          'Hah, mikä satu! Yritätkö huijata minua? Nyt suutuin tosissani!',
+        ],
+        calmOk: [
+          'No… anteeksi kiivastumiseni. Olet oikeassa, hoidetaan tämä sovussa.',
+          'Heh, osaatpa puhua kauniisti. Olkoon, rauhoitun ja jatketaan kauppaa.',
+          'Kiitos ystävällisistä sanoista, seppä. Pyyhin otsani ja katsotaan hintaa uudelleen.',
+          'Totta, ei tässä kannata riidellä. Kiitos kärsivällisyydestäsi, jatketaan.',
+        ],
+      },
+    },
   };
 
   // ---------------------------------------------------------------------------
@@ -1471,6 +1607,120 @@
     return out;
   }
 
-  S.data = { MATERIALS, HILT_MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, SPECIALS, fmt, wishScore, upgradeVal, repTier,
+  // ---------------------------------------------------------------------------
+  // PÄIVÄN KYLÄNTAPAHTUMAT (päivästä 2 alkaen, ei päivän 10 kruunuhaasteessa)
+  // ---------------------------------------------------------------------------
+  const EVENTS = [
+    {
+      id: 'tournament',
+      name: 'Turnajaiset lähestyvät',
+      short: 'Turnajaiset',
+      desc: 'Ritarit ja sotilaat valmistautuvat turnajaisiin. Aseista ja varusteista maksetaan tänään +25 %.',
+      effect: 'Aseet & varusteet +25 %',
+      icon: 'crown',
+      customerBoost: ['knight', 'guard', 'noble'],
+      groupBonus: { ase: 1.25, varuste: 1.25 },
+    },
+    {
+      id: 'market',
+      name: 'Markkinapäivä',
+      short: 'Markkinapäivä',
+      desc: 'Kylän tori kuhisee väkeä! Asiakkaita käy tiheämmin ja heillä on +15 % isompi budjetti, mutta kiire painaa.',
+      effect: 'Hinta +15 %, kiireisemmät asiakkaat',
+      icon: 'coin',
+      priceMult: 1.15,
+      gapMult: 0.65,
+      patienceMult: 1.22,
+      haggleMood: -0.08,
+    },
+    {
+      id: 'harvest',
+      name: 'Sadonkorjuu',
+      short: 'Sadonkorjuu',
+      desc: 'Kyläläiset tarvitsevat kipeästi työkaluja ja korjauksia. Arki- ja korjaustöistä saa tänään +30 %.',
+      effect: 'Arki- ja korjaustyöt +30 %',
+      icon: 'hammer',
+      customerBoost: ['villager', 'farmer'],
+      groupBonus: { arki: 1.30 },
+      repairBonus: 1.30,
+      repairChanceAdd: 0.12,
+    },
+    {
+      id: 'wedding',
+      name: 'Hääjuhlat kylässä',
+      short: 'Hääjuhlat',
+      desc: 'Kylässä vietetään juhlia ja ilo on ylimmillään! Koristeista maksetaan +30 % ja asiakkaat ovat leppoisia.',
+      effect: 'Koristeet +30 %, parempi pinna',
+      icon: 'star',
+      groupBonus: { koriste: 1.30 },
+      haggleMood: 0.14,
+      patienceMult: 0.85,
+    },
+    {
+      id: 'richVein',
+      name: 'Rikas malmisuoni',
+      short: 'Halpa metalli',
+      desc: 'Kaivokselta löytyi rikas suoni! {matName} maksaa tänään vain puolet normaalista hinnastaan.',
+      effect: '{matName} -50 %',
+      icon: 'gem',
+      pickDiscountMat: true,
+      discountMult: 0.5,
+    },
+    {
+      id: 'caveIn',
+      name: 'Kaivos sortui',
+      short: 'Kaivossortuma',
+      desc: 'Malmin saanti takkuaa: rauta ja teräs maksavat +40 %, mutta asiakkaat maksavat töistä +20 % enemmän.',
+      effect: 'Rauta/teräs +40 %, työt +20 %',
+      icon: 'fire',
+      matCostMult: { iron: 1.40, steel: 1.40 },
+      priceMult: 1.20,
+    },
+    {
+      id: 'caravan',
+      name: 'Karavaanin ohikulku',
+      short: 'Karavaani',
+      desc: 'Kaukokauppiaat etsivät hienoja metalleja. Pronssi-, hopea- ja damaskotöistä maksetaan tänään +25 %.',
+      effect: 'Pronssi/hopea/damasko +25 %',
+      icon: 'pouch',
+      matBonus: { bronze: 1.25, silver: 1.25, damascus: 1.25, brass: 1.25 },
+    },
+    {
+      id: 'inspection',
+      name: 'Vartioston tarkastus',
+      short: 'Tarkastus',
+      desc: 'Kylän vartiosto arvioi sepän laatua. Yli 80 p. töistä saa tuplamaineen, mutta heikoista töistä sakotetaan.',
+      effect: '80+ p. tuplamaine, <50 p. sakko',
+      icon: 'star',
+      customerBoost: ['guard', 'knight'],
+      repHigh: 2,
+      repLowPenalty: -1,
+    },
+    {
+      id: 'armyMarch',
+      name: 'Sotajoukko marssii ohi',
+      short: 'Sotajoukko',
+      desc: 'Sotilaat tarvitsevat pikaisia korjauksia aseisiinsa. Korjauksia tulee runsaasti ja niistä maksetaan +25 %.',
+      effect: 'Paljon korjauksia, korjaus +25 %',
+      icon: 'hammer',
+      customerBoost: ['guard', 'knight'],
+      repairChanceAdd: 0.35,
+      repairBonus: 1.25,
+      patienceMult: 1.15,
+    },
+    {
+      id: 'feastEve',
+      name: 'Pyhäpäivän aatto',
+      short: 'Pyhäaatto',
+      desc: 'Kylässä on rauhallinen tunnelma. Asiakkailla ei ole kiire: kärsivällisyys kuluu puolet hitaammin ja pinna kestää.',
+      effect: 'Kärsivällisyys ×2, leppoisa päivä',
+      icon: 'heart',
+      gapMult: 1.35,
+      patienceMult: 0.5,
+      haggleMood: 0.16,
+    },
+  ];
+
+  S.data = { MATERIALS, HILT_MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, SPECIALS, EVENTS, fmt, wishScore, upgradeVal, repTier,
     DEFAULT_RECIPES, STAGE_NAMES, knows, learn, stagesFor, recipeList };
 })();

@@ -194,6 +194,79 @@
       st.tut = { done: (st.day || 1) > 1 || !!(st.stats && st.stats.served > 0), seen: {} };
     }
     if (!st.tut.seen || typeof st.tut.seen !== 'object') st.tut.seen = {};
+    // päivän kyläntapahtumat
+    if (st.event === undefined) st.event = null;
+    if (st.lastEventId === undefined) st.lastEventId = null;
+  }
+
+  // ------------------------------------------------------------------
+  // Päivän kyläntapahtumat (Kylän uutiset)
+  // ------------------------------------------------------------------
+  function activeEvent() {
+    const st = S.state;
+    if (!st || !st.event || st.event.day !== st.day) return null;
+    if (st.day < 2) return null;
+    if (st.day === 10 && !st.kingChallenge) return null;
+    const list = D().EVENTS;
+    if (!Array.isArray(list)) return null;
+    const base = list.find((e) => e && e.id === st.event.id);
+    if (!base) return null;
+    const ev = Object.assign({}, base);
+    if (base.pickDiscountMat && st.event.matId) {
+      const m = matObj(st.event.matId);
+      const mn = m ? m.name : 'Metalli';
+      ev.matId = st.event.matId;
+      ev.desc = String(base.desc || '').replace(/\{matName\}/g, mn);
+      ev.effect = String(base.effect || '').replace(/\{matName\}/g, mn);
+      ev.matCostMult = {};
+      ev.matCostMult[st.event.matId] = base.discountMult || 0.5;
+    }
+    return ev;
+  }
+
+  S.matCost = function (matId) {
+    const m = matObj(matId);
+    const base = m ? (m.cost || 0) : 0;
+    if (base <= 0) return 0;
+    const ev = activeEvent();
+    const mult = ev && ev.matCostMult && ev.matCostMult[matId] != null ? ev.matCostMult[matId] : 1;
+    return Math.max(1, Math.round(base * mult));
+  };
+
+  function rollDailyEvent() {
+    const st = S.state;
+    if (!st) return;
+    if (st.day < 2 || (st.day === 10 && !st.kingChallenge)) { st.event = null; return; }
+    if (st.event && st.event.day === st.day) return;
+    const list = D().EVENTS;
+    if (!Array.isArray(list) || !list.length) { st.event = null; return; }
+    const pool = list.filter((e) => e && e.id !== st.lastEventId);
+    const pick = S.pick(pool.length ? pool : list);
+    let matId = null;
+    if (pick.pickDiscountMat) {
+      const mats = unlockedMats().filter((m) => (m.cost || 0) > 0);
+      const nonIron = mats.filter((m) => m.id !== 'iron');
+      const m = S.pick(nonIron.length ? nonIron : (mats.length ? mats : [{ id: 'iron' }]));
+      matId = m ? m.id : 'iron';
+    }
+    st.event = { day: st.day, id: pick.id, matId, seen: false };
+    st.lastEventId = pick.id;
+  }
+
+  function eventPriceMult(o, matId) {
+    const ev = activeEvent();
+    if (!ev || !o || o.king || o.special) return 1;
+    let m = ev.priceMult || 1;
+    const it = itemObj(o.item);
+    if (ev.groupBonus && it && it.group && ev.groupBonus[it.group]) m *= ev.groupBonus[it.group];
+    if (o.repair && ev.repairBonus) m *= ev.repairBonus;
+    if (!o.repair && ev.matBonus && matId && ev.matBonus[matId]) m *= ev.matBonus[matId];
+    return m;
+  }
+
+  function eventOpen() {
+    const ev = activeEvent();
+    return !!(ev && (sh.eventModal || (S.state && S.state.event && !S.state.event.seen)));
   }
 
   // ------------------------------------------------------------------
@@ -411,7 +484,7 @@
 
   function resetShop() {
     sh.phase = 'gap'; sh.order = null; sh.speech = null; sh.hag = null; sh.paid = null;
-    sh.menu = false; sh.cx = DOOR_X; sh.gapT = 1.5; sh.learnT = 0; sh.mSel = 0;
+    sh.menu = false; sh.eventModal = false; sh.cx = DOOR_X; sh.gapT = 1.5; sh.learnT = 0; sh.mSel = 0;
     sh.kingDeclineConfirm = false; sh.kingJudge = null; sh.specialJudge = null;
     S.shop.current = null;
   }
@@ -447,10 +520,15 @@
   // ------------------------------------------------------------------
   function genOrder() {
     const rep = S.state.rep || 0;
+    const ev = activeEvent();
     const all = customerTypes();
     let types = all.filter((t) => (t.minRep || 0) <= rep);
     if (!types.length) types = [all[0]];
-    const type = weightedPick(types, types.map((t, i) => 1 + i * 1.2));
+    const type = weightedPick(types, types.map((t, i) => {
+      let w = 1 + i * 1.2;
+      if (ev && Array.isArray(ev.customerBoost) && ev.customerBoost.indexOf(t.id) >= 0) w *= 2.2;
+      return w;
+    }));
 
     const ITEMS = D().ITEMS || {};
     const okItem = (id) => ITEMS[id] && !ITEMS[id].royalOnly && !ITEMS[id].specialOnly && (ITEMS[id].minRep || 0) <= rep && knows(id);
@@ -462,6 +540,10 @@
       items = [fbId];
     }
     let itemId = S.pick(items);
+    if (ev && ev.groupBonus && Math.random() < 0.6) {
+      const boosted = items.filter((id) => ITEMS[id] && ITEMS[id].group && ev.groupBonus[ITEMS[id].group]);
+      if (boosted.length) itemId = S.pick(boosted);
+    }
 
     const mats = unlockedMats();
     // Piirustustilaus: asiakas tuo piirustuksen esineestä, jota ei vielä osata
@@ -473,7 +555,8 @@
       if (bp && (S.state.money || 0) >= minJobCost({ item: bp, material: null })) { itemId = bp; blueprint = true; }
     }
     const item = itemObj(itemId);
-    const repair = !blueprint && Math.random() < (type.repairChance || 0);
+    const repCh = clamp((type.repairChance || 0) + (ev && ev.repairChanceAdd ? ev.repairChanceAdd : 0), 0, 0.8);
+    const repair = !blueprint && Math.random() < repCh;
     let material = null;
     if (repair) material = mats.length ? S.pick(mats).id : 'iron';
     else if (mats.length && Math.random() < (type.matChance || 0)) {
@@ -509,6 +592,15 @@
       o.repair = true;
       if (!o.material) o.material = mats.length ? S.pick(mats).id : 'iron';
     }
+    o.secretWish = null;
+    o.secretRevealed = false;
+    o.asked = { purpose: false, budget: false, rumor: false };
+    o.budgetHint = null;
+    if (!o.repair) {
+      const finalItem = itemObj(o.item);
+      const swPool = (finalItem.wishes || []).filter((w) => W[w] && w !== o.wish);
+      if (swPool.length && Math.random() < 0.65) o.secretWish = S.pick(swPool);
+    }
     return o;
   }
 
@@ -518,10 +610,9 @@
     const umin = Math.max(1, (it.units && it.units.min) || 1);
     let c = 0;
     if (o.material) {
-      const m = matObj(o.material);
-      c = m ? (m.cost || 0) : 0;
+      c = S.matCost(o.material);
     } else {
-      const costs = unlockedMats().map((m) => m.cost || 0);
+      const costs = unlockedMats().map((m) => S.matCost(m.id));
       c = costs.length ? Math.min(...costs) : 0;
     }
     return c * umin;
@@ -582,6 +673,7 @@
     const it = itemObj(o.item);
     let v = (it.basePrice || 5) * mv * (0.35 + q / 100 * 0.9) * wk * (o.customer.type.budget || 1);
     if (o.repair) v *= 0.4;
+    v *= eventPriceMult(o, o.material);
     return Math.max(1, Math.round(v));
   }
   function estimateRange(o) {
@@ -603,6 +695,7 @@
     const pk = 0.85 + 0.25 * clamp(patience, 0, 1);
     let v = (it.basePrice || 5) * (m.value || 1) * qk * wk * mk * pk * (o.customer.type.budget || 1);
     if (o.repair) v *= 0.4;
+    v *= eventPriceMult(o, res.material || o.material);
     return Math.max(1, v);
   }
 
@@ -659,6 +752,12 @@
   function acceptOrder() {
     const o = sh.order;
     if (!o || sh.phase !== 'order') return;
+    if (o.secretRevealed && o.secretWish) {
+      const ws = [];
+      if (o.wish) ws.push(o.wish);
+      if (ws.indexOf(o.secretWish) < 0) ws.push(o.secretWish);
+      o.wishes = ws;
+    }
     sfx('whoosh');
     sh.phase = 'forging';
     sh.moneyAtAccept = S.state.money;
@@ -736,15 +835,25 @@
     const tough = clamp(c.type.toughness != null ? c.type.toughness : 0.4, 0, 1);
     let sat = 0.1 + q / 100 * 0.75 + (o.wish ? (wsc - 0.5) * 0.4 : 0.05) + (wrongMat ? -0.25 : 0) + (late ? -0.3 : 0);
     sat = clamp(sat, 0, 1);
-    const offer = Math.max(1, Math.round(fair * S.rand(0.85, 0.95)));
-    const ceiling = Math.max(offer, fair * (0.98 + 0.4 * sat - 0.3 * tough) * S.rand(0.97, 1.03));
-    const mood = clamp(0.68 + 0.32 * sat - 0.16 * tough - (late ? 0.18 : 0) - (wrongMat ? 0.18 : 0), 0.30, 1.0);
+    let offer = Math.max(1, Math.round(fair * S.rand(0.85, 0.95)));
+    let ceiling = Math.max(offer, fair * (0.98 + 0.4 * sat - 0.3 * tough) * S.rand(0.97, 1.03));
+    const swsc = (o.secretRevealed && o.secretWish) ? wishScoreOf(o.secretWish, res, it) : null;
+    let secretBonus = false;
+    if (swsc != null && swsc >= 0.7) {
+      secretBonus = true;
+      offer = Math.max(1, Math.round(offer * 1.18));
+      ceiling *= 1.18;
+    }
+    const ev = activeEvent();
+    const evMood = (ev && ev.haggleMood) || 0;
+    const mood = clamp(0.68 + 0.32 * sat - 0.16 * tough - (late ? 0.18 : 0) - (wrongMat ? 0.18 : 0) + evMood, 0.25, 1.0);
     const minPrice = Math.max(1, Math.round(offer * 0.72));
     const maxPrice = Math.max(offer + 4, Math.round(Math.max(fair * 1.55, ceiling * 1.38)));
     sh.hag = {
-      res, q, wsc, wrongMat, late, fair, sat, tough, offer, initialOffer: offer, ceiling,
+      res, q, wsc, swsc, secretBonus, wrongMat, late, fair, sat, tough, offer, initialOffer: offer, ceiling,
       mood, minPrice, maxPrice, ask: offer, drag: false,
       round: 0, anger: 0, greedy: false, done: false, final: false,
+      pitchUsed: false, pitchLabel: '',
       mat: res.material || o.material || 'iron',
     };
 
@@ -774,6 +883,12 @@
       } else if (wsc >= 0.6) parts.push('Ja tosiaan ' + adj + ', kuten pyysin!');
       else if (wsc <= 0.3) parts.push('Pyysin, että se olisi ' + adj + '. Ei ihan sitä.');
     }
+    if (secretBonus) {
+      const swW = (D().WISHES || {})[o.secretWish] || {};
+      const swAdj = lower(wishLabel(o.secretWish));
+      if (swW.want === 'time') parts.push('Ja muistit vielä kiireenikin! Maksan tästä mielelläni lisää.');
+      else parts.push('Ja huomasit vielä salaisen toiveeni: ' + swAdj + '! Maksan tästä mielelläni lisää.');
+    }
     if (wrongMat) {
       const m = matObj(o.material);
       parts.push(fmt(L('wrongMaterial', ['Pyysin sen {material}!']), Object.assign({}, vars, { material: m ? (m.elat || lower(m.name)) : '' })));
@@ -792,7 +907,10 @@
     if (q >= 85) d = 2 + (idx >= 2 ? 1 : 0);
     else if (q >= 60) d = idx >= 3 ? 2 : 1;
     else if (q < 40) d = -(1 + (idx >= 2 ? 1 : 0) + (idx >= 4 ? 1 : 0));
-    if (d) addRep(d, 'laatu');
+    let repWhy = 'laatu';
+    if (ev && ev.repHigh && q >= 80 && d > 0) { d *= ev.repHigh; repWhy = 'tarkastus'; }
+    else if (ev && ev.repLowPenalty && q < 50) { d += ev.repLowPenalty; repWhy = 'tarkastus'; }
+    if (d) addRep(d, repWhy);
     if (o.wish && wsc >= 0.6) addRep(1, 'toive');
 
     // Piirustus: onnistunut työ opettaa reseptin
@@ -1517,7 +1635,7 @@
     if (!st) return;
     const sc = S.scene;
     if (sc !== 'shop' && sc !== 'forge') return;
-    if (sc === 'shop' && (sh.menu || cfg.open)) return;   // tauko / asetukset: aika seisoo
+    if (sc === 'shop' && (sh.menu || cfg.open || eventOpen())) return;   // tauko / asetukset / uutiset: aika seisoo
 
     let mult = 1;
     if (sc === 'shop' && sh.phase === 'gap' && st.clock >= CLOSE_NEW) mult = 8;
@@ -1537,8 +1655,12 @@
       drain = 0;
     } else if (sc === 'forge' && sh.phase === 'forging') {
       if (c.forgeRate == null) c.forgeRate = forgeDrainRate(o);
-      drain = dt * c.forgeRate;
-    } else if (sc === 'shop' && sh.phase === 'order') drain = dt / 90 * inv;
+      const evP = (activeEvent() && activeEvent().patienceMult) || 1;
+      drain = dt * c.forgeRate * evP;
+    } else if (sc === 'shop' && sh.phase === 'order') {
+      const evP = (activeEvent() && activeEvent().patienceMult) || 1;
+      drain = dt / 90 * inv * evP;
+    }
     if (drain > 0) {
       c.patience = Math.max(0, c.patience - drain);
       const pRatio = c.maxPatience ? c.patience / c.maxPatience : c.patience;
@@ -2178,13 +2300,15 @@
                 : L('dayStart', ['Ahjo on sytytetty. Uusi päivä alkaa.']);
           }
           if (!kingDue && !specDue) safe(() => rollMerchant());
+          safe(() => rollDailyEvent());
         }
       }
     },
-    exit() { sh.menu = false; closeSettings(); closeSaves(); },
+    exit() { sh.menu = false; sh.eventModal = false; closeSettings(); closeSaves(); },
     update(dt) {
       sh.t += dt;
       if (cfg.open || sav.open) return;   // overlay-dialogit käsittelevät syötteen (myös Escin) draw'ssa
+      if (eventOpen()) return;            // aamun kylän uutiset pysäyttävät pelin kuittaukseen asti
       if (S.keyPressed('Escape')) { sh.menu = !sh.menu; sfx('click'); }
       if (sh.menu) return;
       if (sh.banner > 0) sh.banner -= dt;
@@ -2304,7 +2428,7 @@
             sh.specialJudge = null;
             S.shop.current = null;
             sh.phase = 'gap';
-            sh.gapT = S.rand(2, 4);
+            sh.gapT = S.rand(2, 4) * ((activeEvent() && activeEvent().gapMult) || 1);
           }
           break;
         }
@@ -2313,7 +2437,8 @@
     },
     draw(ctx) {
       const t = (S.time && S.time.t) || sh.t;
-      const interactive = !sh.menu && !cfg.open && !sav.open;
+      const evOpen = eventOpen();
+      const interactive = !sh.menu && !cfg.open && !sav.open && !evOpen;
       drawBG(ctx, t);
 
       const o = sh.order;
@@ -2379,18 +2504,24 @@
       if (c && ['order', 'deliver', 'haggle', 'farewell', 'mshop', 'kingJudge', 'specialJudge'].indexOf(sh.phase) >= 0) drawBubble(ctx);
 
       if (sh.phase === 'mshop' && o && o.merchant) drawMerchant(ctx, o, interactive);
-      else if (sh.learnT > 0) drawLearnToast(ctx, S.W / 2 - 160, 290, 320, 44);
 
       if (sh.phase === 'order' && o) {
         if (o.king) drawKingOrderCard(ctx, o, interactive);
         else if (o.special) drawSpecialOrderCard(ctx, o, interactive);
-        else drawOrderCard(ctx, o, interactive);
+        else {
+          drawOrderCard(ctx, o, interactive);
+          if (!o.merchant) drawTalkPanel(ctx, o, interactive);
+        }
       } else if (sh.phase === 'kingJudge' && o && kj) {
         drawKingJudgePanel(ctx, o, kj, interactive);
       } else if (sh.phase === 'specialJudge' && o && sj) {
         drawSpecialJudgePanel(ctx, o, sj, interactive);
-      } else if ((sh.phase === 'deliver' || sh.phase === 'haggle') && o && h) drawDealPanel(ctx, o, h, interactive);
-      else if (sh.phase === 'farewell' && h && sh.paid != null) drawPaidPanel(ctx, sh.paid);
+      } else if ((sh.phase === 'deliver' || sh.phase === 'haggle') && o && h) {
+        drawDealPanel(ctx, o, h, interactive);
+        if (sh.phase === 'haggle' && !o.king && !o.special) drawPitchPanel(ctx, o, h, interactive);
+      } else if (sh.phase === 'farewell' && h && sh.paid != null) drawPaidPanel(ctx, sh.paid);
+
+      if (!(sh.phase === 'mshop' && o && o.merchant) && sh.learnT > 0) drawLearnToast(ctx, S.W / 2 - 160, 290, 320, 44);
 
       if (sh.phase === 'gap' && S.state.clock >= CLOSE_NEW) {
         S.panel(S.W / 2 - 150, 120, 300, 34, 'dark');
@@ -2399,8 +2530,10 @@
 
       if (sh.banner > 0) drawBanner(ctx);
 
+      drawEventBadge(ctx, interactive);
       S.hud(ctx);
 
+      if (evOpen && !sh.menu && !cfg.open && !sav.open) drawEventBulletin(ctx);
       if (sh.menu && !cfg.open && !sav.open) drawMenu(ctx);
       drawSettings(ctx);
       drawSaves(ctx);
@@ -2442,10 +2575,11 @@
   }
 
   function drawOrderCard(ctx, o, interactive) {
-    const x = CARD_X, y = CARD_Y, w = CARD_W;
+    const hasSecret = !!(o.secretRevealed && o.secretWish);
+    const x = CARD_X, y = CARD_Y, w = CARD_W, hgt = hasSecret ? CARD_H + 13 : CARD_H;
     const it = itemObj(o.item);
     const m = matObj(o.material);
-    S.panel(x, y, w, CARD_H, 'wood');
+    S.panel(x, y, w, hgt, 'wood');
     S.text(o.repair ? 'KORJAUS' : o.blueprint ? 'PIIRUSTUSTILAUS' : 'TILAUS', x + w / 2, y + 8, { align: 'center', color: COL.gold });
     // kuvalaatikko 76 px: korkein esine (kirves 36 px) mahtuu scale 2:lla eikä peitä otsikkoa
     S.rect(x + 10, y + 20, w - 20, 76, '#1e130b');
@@ -2465,17 +2599,195 @@
     row('Asiakas:', o.customer.type.name || '', rx, ry, rw); ry += step;
     row('Metalli:', m ? m.name : 'Sepän valinta', rx, ry, rw, m ? COL.gold : COL.light); ry += step;
     row('Toive:', o.wish ? wishLabel(o.wish) : 'Ei erityistä', rx, ry, rw, o.wish ? COL.gold : COL.muted); ry += step;
+    if (hasSecret) {
+      S.text('Salainen: ' + wishLabel(o.secretWish), rx, ry, { color: COL.gold });
+      ry += step;
+    }
     if (o.blueprint) row('Työ:', 'Piirustus (laatu 60+)', rx, ry, rw, COL.gold);
     else row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw);
     ry += step;
     const r = estimateRange(o);
     row('Hinta-arvio:', r[0] + '-' + money(r[1]), rx, ry, rw, COL.gold);
 
-    const by = y + CARD_H - 32;
+    const by = y + hgt - 32;
     if (interactive) {
       const en = sh.orderReady && !sh.skipFrame;
       if (S.button('shop_take', x + 8, by, 98, 24, 'Otan työn', { enabled: en, hotkey: 'Enter' }) && en) acceptOrder();
       if (S.button('shop_decline', x + 110, by, 94, 24, 'Kieltäydy', { enabled: en }) && en) declineOrder();
+    }
+  }
+
+  // Tilauskeskustelu tiskillä vasemmalla (order-vaihe normaaleille asiakkaille)
+  function drawTalkPanel(ctx, o, interactive) {
+    const x = 18, y = 268, w = 388, h = 68;
+    S.panel(x, y, w, h, 'dark');
+    S.text('Keskustele asiakkaan kanssa', x + 10, y + 8, { color: COL.gold });
+    if (o.budgetHint) {
+      const bCol = o.budgetHint === 'Avokätinen' ? COL.gold : o.budgetHint === 'Kohtuullinen' ? COL.light : COL.red;
+      S.text('Budjetti: ' + o.budgetHint, x + w - 10, y + 8, { align: 'right', color: bCol });
+    }
+    S.rect(x + 10, y + 20, w - 20, 1, 'rgba(255,235,210,0.12)');
+
+    o.asked = o.asked || { purpose: false, budget: false, rumor: false };
+    const en = interactive && sh.orderReady && !sh.skipFrame;
+    const bw = 118, bh = 28, gap = 8, bx0 = x + 9, by = y + 27;
+
+    if (S.button('talk_purpose', bx0, by, bw, bh, 'Mihin käyttöön?', { enabled: en && !o.asked.purpose, small: true }) && en && !o.asked.purpose) {
+      o.asked.purpose = true;
+      if (o.secretWish) {
+        o.secretRevealed = true;
+        sfx('pickup');
+        S.floatText('Salainen toive!', CX, 156, COL.gold);
+        const fbP = {
+          light: 'Kannan tätä mukanani pitkät päivät, kevyt olisi kullanarvoinen.',
+          sharp: 'Lähden susimetsään - terän on leikattava kerralla!',
+          durable: 'Tämä joutuu kovaan käyttöön, kestävyys on kaikkein tärkeintä.',
+          beautiful: 'Tulee juhlapöytään ja vieraiden nähtäväksi - kauneus ratkaisee.',
+          fast: 'Kärryt odottavat jo portilla, kiire on kova!',
+        };
+        say(L('talk.purpose.' + o.secretWish, [fbP[o.secretWish] || 'Toivoisin tästä jotain erityistä.']));
+      } else {
+        sfx('click');
+        say(L('talk.purpose.none', ['Ihan arkikäyttöön vain, peruslaatu riittää.']));
+      }
+    }
+
+    if (S.button('talk_budget', bx0 + bw + gap, by, bw, bh, 'Budjetti?', { enabled: en && !o.asked.budget, small: true }) && en && !o.asked.budget) {
+      o.asked.budget = true;
+      const b = o.budget != null ? o.budget : (o.customer && o.customer.type && o.customer.type.budget) || 1;
+      const tier = b >= 1.25 ? 'high' : b >= 0.95 ? 'mid' : 'low';
+      o.budgetHint = tier === 'high' ? 'Avokätinen' : tier === 'mid' ? 'Kohtuullinen' : 'Tiukka';
+      sfx('click');
+      const fbB = {
+        high: 'Rahasta ei ole pulaa, jos työ on mestarillista.',
+        mid: 'Maksan reilun hinnan kunnon työstä.',
+        low: 'Pussi on ohut, joten pidä kulut kurissa.',
+      };
+      say(L('talk.budget.' + tier, [fbB[tier]]));
+    }
+
+    if (S.button('talk_rumor', bx0 + (bw + gap) * 2, by, bw, bh, 'Kylän uutiset?', { enabled: en && !o.asked.rumor, small: true }) && en && !o.asked.rumor) {
+      o.asked.rumor = true;
+      const day = (S.state && S.state.day) || 1;
+      const kind = day === 9 ? 'king'
+        : (day === 2 || day === 4 || day === 6 || day === 8) ? 'merchant'
+          : (day === 1 || day === 3 || day === 5 || day === 7) ? 'special'
+            : 'general';
+      const fbR = {
+        king: 'Huomenna itse kuningas saapuu kylään! Koko pitäjä kohisee.',
+        merchant: 'Kiertelevän kauppiaan vaunut nähtiin jo sillan luona.',
+        special: 'Kylällä puhutaan, että huomenna pajaan saapuu merkkivieras.',
+        general: 'Kylällä riittää puhetta ja vilskettä kuten aina.',
+      };
+      say(L('talk.rumor.' + kind, [fbR[kind]]));
+      const c = o.customer;
+      const maxP = c.maxPatience || 1;
+      c.patience = Math.min(maxP, c.patience + maxP * 0.08);
+      sfx('click');
+      S.floatText('+8% kärsivällisyys', CX, 156, COL.green);
+    }
+  }
+
+  function jobStages(o, matId) {
+    const f = D().stagesFor;
+    if (typeof f === 'function') {
+      const r = safe(() => f(o.item, matId, !!o.repair), null);
+      if (Array.isArray(r) && r.length) return r;
+    }
+    return stagesOf(o.item);
+  }
+
+  function syncHaggleBounds(h, raiseAsk) {
+    h.minPrice = Math.min(h.minPrice, Math.max(1, Math.round(h.offer * 0.72)));
+    h.maxPrice = Math.max(h.maxPrice, h.offer + 4, Math.round(h.ceiling * 1.35));
+    if (raiseAsk && h.ask < h.offer) h.ask = h.offer;
+    h.ask = clamp(Math.round(h.ask), h.minPrice, h.maxPrice);
+  }
+
+  // Taktinen myyntipuhe tiskillä vasemmalla (haggle-vaihe normaaleille asiakkaille)
+  function drawPitchPanel(ctx, o, h, interactive) {
+    const x = 18, y = 268, w = 388, hgt = 68;
+    const c = o.customer;
+    S.panel(x, y, w, hgt, 'dark');
+    const title = h.pitchUsed ? ('Myyntipuhe: ' + (h.pitchLabel || '')) : 'Myyntipuhe (1 valtti / kauppa)';
+    S.text(title, x + 10, y + 8, { color: h.pitchUsed ? COL.muted : COL.gold });
+    S.rect(x + 10, y + 20, w - 20, 1, 'rgba(255,235,210,0.12)');
+
+    const en = interactive && speechDone() && !sh.skipFrame && !h.pitchUsed && !h.done;
+    const bw = 88, bh = 28, gap = 6, bx0 = x + 9, by = y + 27;
+
+    if (S.button('pitch_craft', bx0, by, bw, bh, 'Työnjälki', { enabled: en, small: true }) && en) {
+      h.pitchUsed = true;
+      h.pitchLabel = 'Työnjälki';
+      if (h.q >= 78) {
+        h.offer = Math.max(1, Math.round(h.offer * 1.12));
+        h.ceiling *= 1.12;
+        syncHaggleBounds(h, true);
+        c.mood = 'happy';
+        sfx('happy');
+        S.floatText('+12% tarjous!', ITEM_X, ITEM_Y - 26, COL.gold);
+        say(L('talk.pitch.craftOk', ['Olet oikeassa, työnjälki on huippuluokkaa! Nostan tarjoustani.']));
+      } else {
+        h.sat = Math.max(0, h.sat - 0.05);
+        sfx('click');
+        say(L('talk.pitch.craftFail', ['Hmm, en nyt sanoisi tätä mestariteokseksi.']));
+      }
+    }
+
+    if (S.button('pitch_mat', bx0 + bw + gap, by, bw, bh, 'Metalli', { enabled: en, small: true }) && en) {
+      h.pitchUsed = true;
+      h.pitchLabel = 'Metalli';
+      const matId = (h.res && h.res.material) || h.mat;
+      const mat = matObj(matId);
+      if ((mat && (mat.cost || 0) >= 6) || jobStages(o, matId).length >= 5) {
+        h.ceiling *= 1.10;
+        h.tough = Math.max(0.05, h.tough - 0.12);
+        syncHaggleBounds(h, false);
+        sfx('click');
+        S.floatText('Ymmärtää hinnan!', CX, 156, COL.gold);
+        say(L('talk.pitch.matOk', ['Totta, arvokas metalli ja kova työ maksavat.']));
+      } else {
+        sfx('click');
+        say(L('talk.pitch.matFail', ['Tavallista rautaahan tämä vain on, älä liioittele.']));
+      }
+    }
+
+    if (S.button('pitch_bluff', bx0 + (bw + gap) * 2, by, bw, bh, 'Bluffi', { enabled: en, small: true }) && en) {
+      h.pitchUsed = true;
+      h.pitchLabel = 'Bluffi';
+      const chance = clamp(0.85 - h.tough * 0.75, 0.2, 0.8);
+      if (Math.random() < chance) {
+        h.offer = Math.max(1, Math.round(h.offer * 1.18));
+        h.ceiling *= 1.18;
+        syncHaggleBounds(h, true);
+        sfx('happy');
+        S.floatText('Bluffi meni läpi!', ITEM_X, ITEM_Y - 26, COL.gold);
+        say(L('talk.pitch.bluffOk', ['Vai niin harvinainen työ... no, maksan sitten enemmän!']));
+      } else {
+        h.anger++;
+        h.offer = Math.max(1, Math.round(h.offer * 0.88));
+        syncHaggleBounds(h, false);
+        c.mood = 'angry';
+        sfx('angry');
+        S.shake(3);
+        S.floatText('Jäit kiinni!', CX, 156, COL.red);
+        say(L('talk.pitch.bluffFail', ['Älä yritä huijata minua! Nyt tarjoukseni laski.']));
+      }
+    }
+
+    if (S.button('pitch_calm', bx0 + (bw + gap) * 3, by, bw, bh, 'Lepytele', { enabled: en, small: true }) && en) {
+      h.pitchUsed = true;
+      h.pitchLabel = 'Lepytele';
+      c.mood = 'neutral';
+      h.anger = Math.max(0, h.anger - 1);
+      const maxP = c.maxPatience || 1;
+      c.patience = Math.min(maxP, c.patience + maxP * 0.35);
+      h.offer = Math.max(1, Math.round(h.offer * 0.95));
+      syncHaggleBounds(h, false);
+      addRep(1, 'kohteliaisuus');
+      sfx('happy');
+      S.floatText('Asiakas leppyi!', CX, 156, COL.green);
+      say(L('talk.pitch.calmOk', ['No hyvä on, arvostan kohteliaisuuttanne.']));
     }
   }
 
@@ -2714,12 +3026,17 @@
       ry += 12;
       row('Piirustus:', h.bpLearned ? 'resepti opittu!' : h.q >= 60 ? 'jo osattu' : 'ei opittu (alle 60)', rx, ry, rw, h.bpLearned ? COL.green : h.q >= 60 ? COL.muted : COL.red);
     }
+    if (h.secretBonus && o.secretWish) {
+      ry += 12;
+      row('Salainen:', wishLabel(o.secretWish) + ' +18 %', rx, ry, rw, COL.gold);
+    }
     return ry + 12;
   }
 
   function drawDealPanel(ctx, o, h, interactive) {
     const x = CARD_X, y = CARD_Y, w = CARD_W;
-    S.panel(x, y, w, CARD_H, 'wood');
+    const hgt = (o.blueprint && h.secretBonus) ? CARD_H + 12 : CARD_H;
+    S.panel(x, y, w, hgt, 'wood');
     const head = sh.phase === 'deliver' ? 'LUOVUTUS' : 'TINKIMINEN';
     S.text(head, x + w / 2, y + 8, { align: 'center', color: COL.gold });
     let ry = drawResultSummary(o, h, x, y + 22, w);
@@ -2735,7 +3052,7 @@
       } else S.text('Ei näkyviä puutteita.', rx, ry, { color: COL.green });
       if (interactive) {
         const en = speechDone() && !sh.skipFrame;
-        if (S.button('shop_tohaggle', x + 8, y + CARD_H - 32, w - 16, 24, 'Kysy hintaa', { enabled: en, hotkey: 'Enter' }) && en) startHaggle();
+        if (S.button('shop_tohaggle', x + 8, y + hgt - 32, w - 16, 24, 'Kysy hintaa', { enabled: en, hotkey: 'Enter' }) && en) startHaggle();
       }
       return;
     }
@@ -2854,8 +3171,8 @@
       : h.ask === h.offer
         ? 'Hyväksy tarjous (' + askStr + ')'
         : 'Tarjoa ' + askStr;
-    const yBtn1 = y + CARD_H - 46;
-    const yBtn2 = y + CARD_H - 23;
+    const yBtn1 = y + hgt - 46;
+    const yBtn2 = y + hgt - 23;
     if (S.button('hag_submit', bx, yBtn1, bw, 20, mainLbl, { enabled: en, hotkey: 'Enter', active: true }) && en) {
       submitHaggle(h.ask);
     }
@@ -3000,6 +3317,60 @@
     S.text('Päivä ' + S.state.day, S.W / 2, y + 10, { align: 'center', scale: 2, color: COL.gold });
     for (let i = 0; i < lines.length; i++) S.text(lines[i], S.W / 2, y + 34 + i * lineH(), { align: 'center', color: COL.muted });
     ctx.restore();
+  }
+
+  function drawEventBadge(ctx, interactive) {
+    const ev = activeEvent();
+    if (!ev) return;
+    const label = ev.short + ' · ' + ev.effect;
+    const x = 10, y = 339, h = 16;
+    const w = Math.min(310, Math.max(120, tw(label) + 26));
+    const over = interactive && S.hover(x, y, w, h);
+    S.rect(x, y, w, h, over ? 'rgba(44,28,16,0.92)' : 'rgba(20,13,9,0.82)');
+    S.rect(x, y, w, 1, over ? COL.gold : 'rgba(210,168,106,0.38)');
+    S.rect(x, y + h - 1, w, 1, 'rgba(0,0,0,0.6)');
+    S.rect(x, y, 1, h, 'rgba(210,168,106,0.28)');
+    S.rect(x + w - 1, y, 1, h, 'rgba(210,168,106,0.28)');
+    icon(ctx, ev.icon || 'star', x + 5, y + 3);
+    S.text(clipText(label, w - 22), x + 18, y + 4, { color: over ? '#fff0c4' : '#e6cfa6' });
+    if (over && S.input.pressed) {
+      sh.eventModal = true;
+      sfx('click');
+    }
+  }
+
+  function drawEventBulletin(ctx) {
+    const ev = activeEvent();
+    if (!ev) return;
+    dim(0.55);
+    const w = 344, x = Math.round((S.W - w) / 2);
+    const lines = wrapText(ev.desc || '', w - 34);
+    const h = Math.max(134, 96 + lines.length * lineH());
+    const y = Math.round((S.H - h) / 2);
+    S.panel(x, y, w, h, 'paper');
+    S.text('KYLÄN UUTISET · PÄIVÄ ' + S.state.day, S.W / 2, y + 10, { align: 'center', color: COL.inkSoft, shadow: false });
+    S.rect(x + 18, y + 21, w - 36, 1, 'rgba(90,64,40,0.35)');
+    // Ikonin + otsikon keskitys
+    const titleW = tw(ev.name, 2);
+    const tx = Math.round(S.W / 2 - (titleW + 14) / 2);
+    icon(ctx, ev.icon || 'star', tx, y + 29);
+    S.text(ev.name, tx + 14, y + 27, { scale: 2, color: COL.ink, shadow: false });
+    let ly = y + 48;
+    for (let i = 0; i < lines.length; i++) {
+      S.text(lines[i], S.W / 2, ly + i * lineH(), { align: 'center', color: COL.ink, shadow: false });
+    }
+    const ey = ly + lines.length * lineH() + 6;
+    S.rect(x + 28, ey, w - 56, 16, 'rgba(58,36,20,0.12)');
+    S.text('Vaikutus: ' + ev.effect, S.W / 2, ey + 4, { align: 'center', color: '#7a2c0c', shadow: false });
+    const close = () => {
+      if (S.state && S.state.event) S.state.event.seen = true;
+      sh.eventModal = false;
+      safeSave();
+    };
+    const alreadySeen = !!(S.state && S.state.event && S.state.event.seen);
+    if (S.button('ev_ok', S.W / 2 - 72, y + h - 30, 144, 22, alreadySeen ? 'Sulje' : 'Aloita päivä', { hotkey: ['Enter', 'Space', 'Escape'], active: true })) {
+      close();
+    }
   }
 
   function drawMenu(ctx) {
@@ -3173,6 +3544,7 @@
     const st = S.state;
     st.day = (st.day || 1) + 1;
     st.clock = DAY_START;
+    st.event = null;
     st.today = { earned: 0, served: 0, repStart: st.rep, log: [], spent: 0, visitors: 0, recipes: 0 };
     de.snap = null;
     resetShop();
