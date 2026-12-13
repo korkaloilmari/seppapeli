@@ -477,7 +477,10 @@
     return { acc, match, extra, missing, thick, mass };
   }
   // Tarkkuus -> pisteet. Möhkäle alkaa n. 0.6-0.8 tarkkuudesta, joten muotoilu ratkaisee.
-  function shapeScore(acc) { return 100 * clamp((acc - 0.45) / 0.5, 0, 1); }
+  function shapeScore(acc) {
+    const a = F.order && F.order.royal ? 1 - (1 - acc) * 1.15 : acc;
+    return 100 * clamp((a - 0.45) / 0.5, 0, 1);
+  }
 
   // ---- ruudukon piirto ----
   function drawCell(px, py, cs, m) {
@@ -970,7 +973,8 @@
       const g = this.geom();
       return { x: g.x0 + tg.fx * g.pw * g.cs, y: g.y0 + tg.fy * g.ph * g.cs };
     },
-    ringTime() { return clamp(1.3 - this.combo * 0.04, 0.8, 1.3); },
+    ringTime() { return clamp(1.3 - this.combo * 0.04, 0.8, 1.3) * (F.order && F.order.royal ? 0.80 : 1); },
+    winScale() { return uv('hammer') * (F.order && F.order.royal ? 0.82 : 1); },
     spawnTarget() {
       let fx, fy;
       if (F.repair) {
@@ -1009,13 +1013,13 @@
       tg.t += dt;
       const inArea = mouseIn(HAREA.x, HAREA.y, HAREA.w, HAREA.h);
       const strike = (clicked() && inArea) || key('Space');
-      const lateWin = 0.17 * uv('hammer') + 0.12;
+      const lateWin = 0.17 * this.winScale() + 0.12;
       if (strike) this.resolve({ x: S.input.x, y: S.input.y });
       else if (tg.t > tg.T + lateWin) this.resolve(null);
     },
     resolve(mp) {
       const tg = this.target;
-      const hv = uv('hammer');
+      const hv = this.winScale();
       const e = tg.t - tg.T;
       const pw = 0.07 * hv, gw = 0.17 * hv;
       const p = this.tPos(tg);
@@ -1053,7 +1057,7 @@
         const gg = this.geom();
         this.dents.push({ fx: (hp.x - gg.x0) / (gg.pw * gg.cs), fy: (hp.y - gg.y0) / (gg.ph * gg.cs), t: 0 });
       }
-      const hot = h > 0.4;
+      const hot = h >= Math.min(0.4, lo);
       const LBL = { perfect: ['Täydellinen!', '#ffe08a'], good: ['Hyvä', '#9fe07a'], off: ['Ohi', '#ff9a4a'], wrong: ['Väärä kohta', '#ff6a5a'], late: ['Myöhässä', '#ff6a5a'] };
       if (grade === 'perfect') {
         sfx('hammerPerfect'); shake(3);
@@ -1099,7 +1103,8 @@
       const g = this.geom();
       const A = stn('anvil').face;
       S.rect(g.x0 + 2, A.y, g.pw * g.cs - 4, 2, 'rgba(0,0,0,0.35)');
-      if (F.h > 0.45) S.rect(g.x0 + 2, A.y, g.pw * g.cs - 4, 1, 'rgba(255,120,40,' + clamp((F.h - 0.45) * 0.8, 0, 0.35).toFixed(2) + ')');
+      const glowLo = Math.min(0.45, F.mat.heat.lo);
+      if (F.h > glowLo) S.rect(g.x0 + 2, A.y, g.pw * g.cs - 4, 1, 'rgba(255,120,40,' + clamp((F.h - glowLo) * 0.8, 0, 0.35).toFixed(2) + ')');
       this.drawPiece(g);
       for (const d of this.dents) {
         const px = g.x0 + d.fx * g.pw * g.cs, py = g.y0 + d.fy * g.ph * g.cs;
@@ -1109,7 +1114,7 @@
       const tg = this.target;
       if (tg) {
         const p = this.tPos(tg);
-        const hv = uv('hammer');
+        const hv = this.winScale();
         const e = tg.t - tg.T;
         const r = e <= 0 ? RIN + (R0 - RIN) * clamp(-e / tg.T, 0, 1) : Math.max(1, RIN * (1 - e / 0.3));
         const ae = Math.abs(e);
@@ -1276,7 +1281,7 @@
       this.strikes++;
       sfx(this.tool === 'cut' ? 'clang' : 'hammer', { vol: 0.7, pitch: rnd(0.9, 1.12) });
       shake(1);
-      if (F.h > 0.42) burst(px, py, 5, { colors: SPARKS, speed: 90, life: 0.35 });
+      if (F.h >= Math.min(0.42, lo)) burst(px, py, 5, { colors: SPARKS, speed: 90, life: 0.35 });
       const before = this.stats.acc;
       this.stats = evalShape();
       const d = this.stats.acc - before;
@@ -1958,7 +1963,7 @@
   // lyhyt nimi + pisteet -> lyhyt nimi -> katkaistu.
   const SHORT = {
     material: 'Metalli', heat: 'Ahjo', hammer: 'Vasara', shape: 'Muoto', quench: 'Kark.', grind: 'Hionta',
-    weld: 'Hitsaus', fold: 'Taitto', dish: 'Kupu', rivet: 'Niitit', engrave: 'Kaiv.',
+    weld: 'Hitsaus', fold: 'Taitto', dish: 'Kupu', rivet: 'Niitit', engrave: 'Kaiv.', gemset: 'Jalokivet',
   };
   function stageLabel(ph, s, maxW) {
     const full = String(ph.label || ph.key || '?');
@@ -2054,9 +2059,14 @@
       yy += 10;
     });
     if (F.reqMat && F.reqMat !== F.matId) { txt('Eri metalli kuin tilattiin!', x, yy, { color: '#ff7a6a' }); yy += 10; }
-    txt('Aika ' + fmtTime(F.time) + (F.cost ? '   Materiaalit ' + fm(F.cost) : ''), x, 236, { color: '#c8b08a' });
+    const royal = !!(F.order && F.order.royal);
+    const supplied = !!(F.order && F.order.suppliedMaterial);
+    const costTxt = supplied ? '   Kuninkaan kulta ja jalokivet' : (F.cost ? '   Materiaalit ' + fm(F.cost) : '');
+    txt('Aika ' + fmtTime(F.time) + costTxt, x, 236, { color: supplied ? '#e8c890' : '#c8b08a' });
     if (F.reheats) txt('Uudelleenkuumennuksia ' + F.reheats, x, 248, { color: '#8a7a60' });
-    if (S.button('f_deliver', 440, 268, 176, 24, 'Vie asiakkaalle (Enter)', { enabled: F.sumT > 0.4 }) && F.sumT > 0.4) deliver();
+    const btnX = royal ? 420 : 440, btnW = royal ? 196 : 176;
+    const btnLbl = royal ? 'Esittele kuninkaalle (Enter)' : 'Vie asiakkaalle (Enter)';
+    if (S.button('f_deliver', btnX, 268, btnW, 24, btnLbl, { enabled: F.sumT > 0.4 }) && F.sumT > 0.4) deliver();
   }
 
   function openConfirm() {
@@ -2073,14 +2083,17 @@
   }
   function drawConfirm() {
     S.rect(0, 20, S.W, S.H - 20, 'rgba(6,4,3,0.62)');
-    const w = 280, h = 104, x = (S.W - w) / 2, y = 118;
+    const royal = !!(F.order && F.order.royal);
+    const w = royal ? 304 : 280, h = royal ? 116 : 104, x = (S.W - w) / 2, y = royal ? 112 : 118;
     S.panel(x, y, w, h, 'stone');
     txt('Luovu työstä?', S.W / 2, y + 12, { align: 'center', scale: 2, color: '#ffe8b0' });
-    const msg = F.cost > 0 ? 'Materiaalit (' + fm(F.cost) + ') menetetään.' : 'Asiakas jää ilman tilaustaan.';
-    txt(msg, S.W / 2, y + 36, { align: 'center', color: '#e8dcc8' });
-    txt('Esc: jatka takomista', S.W / 2, y + 48, { align: 'center', color: '#8a7a60' });
-    if (S.button('f_conf_yes', x + 16, y + 66, 116, 24, 'Luovu')) { sfx('error'); finish(null); return; }
-    if (S.button('f_conf_no', x + w - 132, y + 66, 116, 24, 'Jatka')) closeConfirm();
+    const msg = royal ? 'Kuningas ei suvaitse luovuttamista! Haaste päättyy tappioon.'
+      : (F.cost > 0 ? 'Materiaalit (' + fm(F.cost) + ') menetetään.' : 'Asiakas jää ilman tilaustaan.');
+    const lines = S.wrap(msg, w - 24).slice(0, 2);
+    lines.forEach((l, i) => txt(l, S.W / 2, y + 35 + i * 10, { align: 'center', color: royal ? '#ff9a7a' : '#e8dcc8' }));
+    txt('Esc: jatka takomista', S.W / 2, y + 38 + lines.length * 10, { align: 'center', color: '#8a7a60' });
+    if (S.button('f_conf_yes', x + 16, y + h - 38, 116, 24, 'Luovu')) { sfx('error'); finish(null); return; }
+    if (S.button('f_conf_no', x + w - 132, y + h - 38, 116, 24, 'Jatka')) closeConfirm();
   }
 
   // =====================================================================
@@ -2101,13 +2114,14 @@
       F.uMax = Math.max(F.uMin, num(u.max, F.uMin));
       F.uIdeal = clamp(num(u.ideal, F.uMin), F.uMin, F.uMax);
       F.repair = !!order.repair;
+      const supplied = !!order.suppliedMaterial;
       F.wishes = resolveWishes(order);
       F.reqMat = resolveMatId(order.material);
       if (F.reqMat && !MATS()[F.reqMat]) F.reqMat = null;
       F.matId = F.reqMat || 'iron';
       if (!MATS()[F.matId]) F.matId = Object.keys(MATS())[0] || 'iron';
       F.mat = normMat(MATS()[F.matId]);
-      F.units = F.repair ? clamp(num(order.units, F.uIdeal), F.uMin, F.uMax) : F.uIdeal;
+      F.units = supplied ? F.uIdeal : (F.repair ? clamp(num(order.units, F.uIdeal), F.uMin, F.uMax) : F.uIdeal);
       F.cost = 0;
       F.scores = { heat: null, hammer: null, shape: null, quench: null, grind: null };
       F.flaws = []; F.flawMark = 0;
@@ -2123,7 +2137,12 @@
       buildTarget();
       if (F.repair) F.grid = makeRepairGrid();
       // ketju: materiaalia ei vielä tiedetä -> uudelleen materiaalivaiheen jälkeen (rechain)
-      F.phases = chainFor(F.repair ? F.matId : null, F.repair);
+      // kuninkaan toimittama materiaali (suppliedMaterial) ohittaa materiaalivaiheen kokonaan
+      F.phases = chainFor(F.repair || supplied ? F.matId : null, F.repair);
+      if (supplied) {
+        F.phases = F.phases.filter((k) => k !== 'material');
+        if (!F.phases.length) F.phases = ['heat'];
+      }
       ensureScoreKeys();
       F.phaseIdx = -1;
       F.ph = null;
@@ -2224,7 +2243,10 @@
       if (F.mode === 'interlude' && F.inter) drawInterlude();
       if (F.mode === 'summary') {
         drawSummary(ctx);
-        drawHelp(['Valmis! Tarkista esine ja vie se asiakkaalle. Hinnasta tingitään vasta kun asiakas on nähnyt työn.', 'Enter: vie asiakkaalle']);
+        const royal = !!(F.order && F.order.royal);
+        drawHelp(royal
+          ? ['Kruunu on valmis! Esittele työsi kuninkaalle ja ota vastaan hänen tuomionsa.', 'Enter: esittele kuninkaalle']
+          : ['Valmis! Tarkista esine ja vie se asiakkaalle. Hinnasta tingitään vasta kun asiakas on nähnyt työn.', 'Enter: vie asiakkaalle']);
       }
       if (F.finished) return;
       drawStageBar();

@@ -156,6 +156,37 @@
         { inst: 'drum', vol: 0.4, pan: 0, vel: 0.5, parts: [[0, '$d*7 $df $d*7 $df']] },
       ],
     },
+
+    king: {
+      // Majesteettinen keskiaikainen hovifanfaari ja marssi. D-duuri / miksolyydinen, 96 bpm, 16 tahtia.
+      // A = juhlava fanfaariteema (a1 + a2), B = avara hovimodulaatio bVII:n (C) kautta takaisin D:hen.
+      bpm: 96, swing: 0, bars: 16,
+      phrases: {
+        a1: 'D5:6 A4:2 D5:4 F#5:4 | E5:6 C#5:2 A4:4 E5:4 | D5:4 C#5:2 B4:2 F#5:4 D5:4 | B4:4 D5:4 C#5:6 A4:2 |',
+        a2: 'D5:6 A4:2 D5:4 F#5:4 | G5:6 F#5:2 E5:4 D5:4 | E5:4 C#5:4 D5:4 B4:4 | G4:4 B4:4 A4:8 |',
+        b1: 'G5:6 E5:2 C5:4 E5:4 | D5:6 B4:2 G4:4 B4:4 | A4:4 D5:4 F#5:6 E5:2 | E5:8 C#5:4 A4:4 |',
+        b2: 'F#5:6 D5:2 B4:4 D5:4 | G5:6 F#5:2 E5:4 D5:4 | B4:4 D5:4 E5:4 C#5:4 | D5:10 r:2 A4:2 A4:2 |',
+        cB: 'E5:8 G5:4 C5:4 | B4:8 D5:4 G4:4 | F#4:4 A4:4 D5:8 | C#5:8 A4:8 | D5:8 F#5:4 D5:4 | B4:8 G4:4 B4:4 | D5:4 B4:4 C#5:4 E5:4 | F#5:10 r:6 |',
+        hA: 'D A Bm G:8 A:8 | D G A:8 Bm:8 G:8 A:8 |',
+        hB: 'C G D A | Bm G G:8 A:8 D |',
+        dm: 'kick:4@0.85 snare:3@0.55 snare:1@0.45 kick:2@0.75 tom:2@0.65 snare:4@0.65 |',
+        dm2: 'kick:4@0.85 tamb:2@0.45 snare:2@0.6 kick:2@0.75 tom:2@0.65 snare:2@0.65 tamb:2@0.45 |',
+        df: 'kick:4@0.85 snare:2@0.6 tom:2@0.65 snare:2@0.65 snare:1@0.5 snare:1@0.55 snare:2@0.7 tamb:2@0.65 |',
+      },
+      channels: [
+        { inst: 'recorder', vol: 0.66, pan: 0.1, vel: 0.78, parts: [[0, '$a1 $a2 $b1 $b2']] },
+        { inst: 'flute', vol: 0.44, pan: -0.25, vel: 0.62, parts: [[8, '$cB']] },
+        { inst: 'lute', vol: 0.46, pan: -0.2, vel: 0.64,
+          voicings: { D: 'D3 A3 D4 F#4', A: 'A2 E3 A3 C#4', Bm: 'B2 F#3 B3 D4', G: 'G2 D3 G3 B3', C: 'C3 G3 C4 E4' },
+          arps: [[0, '0:4 1+2:2 3:2 0:4 2:2 1:2', '$hA'], [8, '0:2 1:2 2:2 3:2 0:2 2:2 3:2 1:2', '$hB']] },
+        { inst: 'harp', vol: 0.36, pan: 0.3, vel: 0.56,
+          voicings: { D: 'D3 A3 D4 F#4 A4', A: 'A2 E3 A3 C#4 E4', Bm: 'B2 F#3 B3 D4 F#4', G: 'G2 D3 G3 B3 D4', C: 'C3 G3 C4 E4 G4' },
+          arps: [[0, '0:4 2:4 3:4 4:4', '$hA'], [8, '0:2 2:2 3:2 4:2 3:2 2:2 4:2 3:2', '$hB']] },
+        { inst: 'drone', vol: 0.32, pan: 0, vel: 0.72, parts: [[0, 'D2+A2:64 D2+A2:64 D2+A2:64 D2+A2:64']] },
+        { inst: 'bell', vol: 0.26, pan: 0.35, vel: 0.48, parts: [[0, 'D5:16'], [8, 'C5:16@0.42'], [15, 'D5:16@0.5']] },
+        { inst: 'drum', vol: 0.44, pan: 0, vel: 0.6, parts: [[0, '$dm*3 $df $dm*3 $df $dm2*3 $df $dm2*3 $df']] },
+      ],
+    },
   }; // END SONGS
 
   // ---------------------------------------------------------------------------------------------

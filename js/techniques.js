@@ -1,10 +1,11 @@
-// Sepän paja - uudet takomistavat (laajennus 2).
-// Rekisteröi viisi takomisvaihetta S.forgeKit.register():lla latausvaiheessa:
+// Sepän paja - uudet takomistavat (laajennus 2 & 4).
+// Rekisteröi kuusi takomisvaihetta S.forgeKit.register():lla latausvaiheessa:
 //   weld    Takohitsaus            juoksute saumaan, hitsauslämpö (ahjo + reheatMark), nopeat tarkat lyönnit
 //   fold    Kerrostus              taivutus kaaressa, hitsausrytmi, venytys; 2-4 kierrosta, kerrokset tuplaantuvat
 //   dish    Kupuntaonta            pyöreä levy ylhäältä, syvyyskartta, spiraali ulkoa sisään, sivuprofiili
 //   rivet   Niittaus               niittireiät + ajoitetut lyönnit; rengaspanssarille (mail) oma pujotustila
 //   engrave Kaiverrus              katkoviivan seuraaminen hiiri pohjassa tasaisella vauhdilla
+//   gemset  Jalokivien istutus     5 jalokiveä kruunuun: asettelu tärinässä + 4 kultakynnen taivutus paineella
 // F:stä luetaan vain item, itemId, mat, matId, h, t, units, repair, flaws, scores, reheat, uiOn,
 // order; kirjoitetaan vain F.h:ta. Kaikki muu kulkee S.forgeKitin kautta.
 (() => {
@@ -59,6 +60,7 @@
   function clicked() { return !!call(K.clicked, [], false); }
   function held() { return !!call(K.held, [], false); }
   function key(c) { return !!call(K.key, [c], false); }
+  function keyHeld(c) { return !!call(K.keyHeld, [c], false); }
   function enterKey() { return key('Enter') || key('NumpadEnter'); }
   function inArea() { return !!S.hover && S.hover(AREA.x, AREA.y, AREA.w, AREA.h); }
   function reheat() { call(K.enterReheat, []); }
@@ -304,7 +306,7 @@
         if (Math.hypot(x - s.px, y - s.py) <= r) { s.flux = Math.min(1, s.flux + dt * 7); any = true; }
       }
       if (Math.random() < dt * 45) spawn({ x: x + rnd(-3, 3), y: y - 5, vx: rnd(-8, 8), vy: rnd(10, 40), life: rnd(0.25, 0.45), color: pick(['#f4f0e0', '#e8e0c0', '#ffffff']), size: 1, gravity: 180 });
-      if (any && F.h > 0.45) {
+      if (any && F.h > Math.min(0.45, this.M.lo)) {
         if (Math.random() < dt * 25) spawn({ x: x + rnd(-4, 4), y: y + rnd(-2, 2), vx: rnd(-6, 6), vy: rnd(-30, -10), life: 0.4, color: pick(['#fff6c8', '#ffe08a']), size: 1, gravity: -20 });
         this.fluxSfx -= dt;
         if (this.fluxSfx <= 0) { sfx('sizzle', { vol: 0.3 }); this.fluxSfx = 0.4; }
@@ -318,7 +320,7 @@
     },
     strike(x, y) {
       const h = F.h, wm = this.wMin(), wt = this.wT();
-      const cs = this.L.cs, hot = h > 0.45;
+      const cs = this.L.cs, hot = h > Math.min(0.45, this.M.lo);
       this.strikes++;
       F.h = Math.max(0, F.h - 0.002);
       const n = this.nearest(x, y, cs * 1.1 + 5);
@@ -403,7 +405,7 @@
         const gx = px + ((cs - gap) >> 1);
         R(gx, py, gap, cs, '#140c08');
         if (s.flux > 0) {
-          if (F.h > 0.5) {
+          if (F.h > Math.min(0.5, this.wMin())) {
             const hh = Math.max(1, Math.round(cs * s.flux));
             R(gx, py + cs - hh, gap, hh, 'rgba(255,236,170,' + (0.5 + 0.3 * Math.sin(num(F.t, 0) * 9 + s.y)).toFixed(2) + ')');
           } else {
@@ -425,7 +427,8 @@
       R(GA.sx - 4, gyv(wm), GA.sw + 8, 1, '#ffe08a');
       const L = this.L, cs = L.cs, si = L.si, A = anvilFace();
       R(L.gx + 2, A.y, L.pw - 4, 2, 'rgba(0,0,0,0.35)');
-      if (F.h > 0.45) R(L.gx + 2, A.y, L.pw - 4, 1, 'rgba(255,120,40,' + clamp((F.h - 0.45) * 0.8, 0, 0.35).toFixed(2) + ')');
+      const glowLo = Math.min(0.45, M.lo);
+      if (F.h > glowLo) R(L.gx + 2, A.y, L.pw - 4, 1, 'rgba(255,120,40,' + clamp((F.h - glowLo) * 0.8, 0, 0.35).toFixed(2) + ')');
       for (let y = 0; y < si.H; y++) for (let x = 0; x < si.W; x++) {
         if (!si.has(x, y) || this.isSeam[x + ',' + y]) continue;
         const shade = !si.has(x, y - 1) ? 1.12 : !si.has(x, y + 1) ? 0.66 : 0.92 - 0.1 * hash2(x, y);
@@ -1525,11 +1528,11 @@
   // 5. KAIVERRUS
   // =====================================================================
   const ENG_SLOW = 30, ENG_FAST = 170, ENG_SLIP = 300, ENG_ON = 6, ENG_MARK = 5;
-  const ENG_NAMES = { koynnos: 'Köynnös', viiva: 'Viivakuvio', vaakuna: 'Vaakuna', kaari: 'Kehäkuvio' };
+  const ENG_NAMES = { koynnos: 'Köynnös', viiva: 'Viivakuvio', vaakuna: 'Vaakuna', kaari: 'Kehäkuvio', filigraani: 'Filigraani' };
   const ENG_KINDS = {
     key: ['viiva', 'koynnos'], candle: ['koynnos', 'viiva'], hinge: ['koynnos', 'viiva'], spurs: ['viiva', 'koynnos'],
     ring: ['kaari'], knightsword: ['koynnos', 'viiva'], sword: ['koynnos', 'viiva'],
-    tourneyhelm: ['vaakuna', 'koynnos'], helmet: ['vaakuna', 'viiva'],
+    tourneyhelm: ['vaakuna', 'koynnos'], helmet: ['vaakuna', 'viiva'], crown: ['filigraani'],
   };
   function resample(pts, step) {
     if (pts.length < 2) return pts.slice();
@@ -1598,6 +1601,12 @@
     enter() {
       this.ended = false; this.endT = -1;
       this.M = matInfo();
+      this.royal = F.itemId === 'crown' || !!(F.order && F.order.royal);
+      // Kuninkaallisessa työssä tarkkuus- ja lipsahdusrajat ~15% tiukemmat
+      this.engOn = this.royal ? ENG_ON * 0.85 : ENG_ON;
+      this.engMark = this.royal ? ENG_MARK * 0.85 : ENG_MARK;
+      this.engFast = this.royal ? Math.round(ENG_FAST * 0.85) : ENG_FAST;
+      this.engSlip = this.royal ? Math.round(ENG_SLIP * 0.85) : ENG_SLIP;
       F.h = Math.min(num(F.h, 0), 0.12); // kylmätyö
       const si = shapeInfo();
       const cs = clamp(Math.floor(Math.min(392 / si.W, 190 / si.H)), 4, 16);
@@ -1620,9 +1629,10 @@
       if (!ringLike) kinds = kinds.filter((k) => k !== 'kaari');
       else if (kinds.indexOf('kaari') < 0) kinds.push('kaari');
       if (!kinds.length) kinds = ['viiva', 'koynnos'];
-      let kind = pick(kinds);
+      let kind = this.royal ? 'filigraani' : pick(kinds);
       const sp = spineOf(si, L);
       let strokes = [];
+      if (kind === 'filigraani') { strokes = this.patRoyal(sp); if (!strokes.length) kind = 'koynnos'; }
       if (kind === 'kaari') strokes = this.patRing();
       if (kind === 'vaakuna') { strokes = this.patCrest(sp); if (!strokes.length) kind = 'koynnos'; }
       if (kind === 'koynnos') strokes = this.patVine(sp);
@@ -1741,6 +1751,93 @@
       }
       return strokes;
     },
+    patRoyal(sp) {
+      const L = this.L, si = L.si, cs = L.cs;
+      // Etsi kruunun alareunan kiinteä kehä (rivit joissa vähintään 65% metallia)
+      let bandTop = -1, bandBot = -1;
+      for (let y = 0; y < si.H; y++) {
+        let c = 0;
+        for (let x = 0; x < si.W; x++) if (si.has(x, y)) c++;
+        if (c >= si.W * 0.65) {
+          if (bandTop < 0) bandTop = y;
+          bandBot = y;
+        }
+      }
+      if (bandTop < 0 || bandBot - bandTop < 2) {
+        return this.patVine(sp).concat(this.patCrest(sp));
+      }
+      const strokes = [];
+      const xL = L.gx + 1.2 * cs, xR = L.gx + (si.W - 1.2) * cs;
+      const span = Math.max(cs * 4, xR - xL);
+      const yTopPx = L.gy + (bandTop + 0.35) * cs;
+      const yBotPx = L.gy + (bandBot + 0.65) * cs;
+      const yMidPx = (yTopPx + yBotPx) / 2;
+      const bandH = Math.max(cs * 1.6, yBotPx - yTopPx);
+
+      // 1. Neljän kuninkaallisen kaaren filigraaniaalto kehän poikki
+      const arch = [];
+      for (let i = 0; i <= 80; i++) {
+        const u = i / 80;
+        const x = lerp(xL, xR, u);
+        const y = yMidPx - Math.abs(Math.sin(u * Math.PI * 4)) * bandH * 0.36 + bandH * 0.14;
+        arch.push({ x, y });
+      }
+      strokes.push(arch);
+
+      // 2. Kuninkaallinen alareunan koristelinja
+      const rim = [];
+      for (let i = 0; i <= 40; i++) {
+        rim.push({ x: lerp(xL + cs * 0.4, xR - cs * 0.4, i / 40), y: yBotPx - cs * 0.25 });
+      }
+      strokes.push(rim);
+
+      // 3. Keskimmäinen lilja- / kruunuaihe (fleur-de-lis) keskikohdassa
+      const cx = L.gx + (si.W / 2) * cs;
+      let topCell = bandTop;
+      const midCol = Math.floor(si.W / 2);
+      for (let y = 0; y < bandTop; y++) {
+        if (si.has(midCol, y) || si.has(midCol - 1, y)) { topCell = y; break; }
+      }
+      const peakY = L.gy + (topCell + 1.2) * cs;
+      const baseY = yMidPx + bandH * 0.15;
+      // Keskilehti (pysty kaariylöspäin)
+      const centerPetal = [];
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
+        const a = t * Math.PI;
+        const px = cx + Math.sin(a) * cs * 0.55;
+        const py = lerp(baseY, peakY, t);
+        centerPetal.push({ x: px, y: py });
+      }
+      strokes.push(centerPetal);
+      // Vasen ja oikea liljan terälehti (symmetriset kaaret)
+      for (const sgn of [-1, 1]) {
+        const wing = [];
+        for (let i = 0; i <= 24; i++) {
+          const t = i / 24;
+          const x = cx + sgn * (cs * 0.25 + Math.sin(t * Math.PI * 0.85) * cs * 2.1);
+          const y = baseY - Math.sin(t * Math.PI) * cs * 2.1 + t * cs * 0.4;
+          wing.push({ x, y });
+        }
+        strokes.push(wing);
+      }
+
+      // 4. Kaksi sivuspiraalia kehän vasemmalla ja oikealla puolella
+      for (const frac of [0.22, 0.78]) {
+        const sx = lerp(xL, xR, frac), sy = yMidPx;
+        const dir = frac < 0.5 ? -1 : 1;
+        const rMax = Math.min(bandH * 0.38, cs * 1.45);
+        const curl = [];
+        for (let i = 0; i <= 28; i++) {
+          const t = i / 28;
+          const th = (dir > 0 ? 0 : Math.PI) + dir * t * 1.35 * TAU;
+          const rr = rMax * (1 - 0.68 * t);
+          curl.push({ x: sx + Math.cos(th) * rr, y: sy + Math.sin(th) * rr });
+        }
+        strokes.push(curl);
+      }
+      return strokes;
+    },
     patRing() {
       const L = this.L, si = L.si, cs = L.cs;
       const cells = [];
@@ -1768,7 +1865,7 @@
       return Math.sqrt(bd);
     },
     markCut(x, y, zone) {
-      const r2 = ENG_MARK * ENG_MARK;
+      const m = this.engMark || ENG_MARK, r2 = m * m;
       for (const p of this.pts) {
         if (p.cut) continue;
         const dx = p.x - x, dy = p.y - y;
@@ -1805,8 +1902,9 @@
       if (!this.pressIn || this.needRelease || !prev) return;
       if (!this.onMetal(mx, my) && !this.onMetal(prev.x, prev.y)) { this.zone = ''; return; }
       const v = this.speed;
-      if (v > ENG_SLIP && moved > 2 && this.holdT > 0.1) { this.slip(prev, mx, my); return; }
-      const zone = v < ENG_SLOW ? 'slow' : v > ENG_FAST ? 'fast' : 'good';
+      const limSlip = this.engSlip || ENG_SLIP, limFast = this.engFast || ENG_FAST, limOn = this.engOn || ENG_ON;
+      if (v > limSlip && moved > 2 && this.holdT > 0.1) { this.slip(prev, mx, my); return; }
+      const zone = v < ENG_SLOW ? 'slow' : v > limFast ? 'fast' : 'good';
       this.zone = zone;
       const steps = moved < 0.5 ? 0 : Math.max(1, Math.ceil(moved / 2));
       const samples = [];
@@ -1815,12 +1913,13 @@
       let dsum = 0, dcnt = 0, off = 0;
       for (const [x, y] of samples) {
         const d = this.nearestD(x, y);
-        if (d <= ENG_ON) { this.markCut(x, y, zone); dsum += d; dcnt++; }
+        if (d <= limOn) { this.markCut(x, y, zone); dsum += d; dcnt++; }
         else if (this.onMetal(x, y)) off++;
       }
       if (dcnt && moved >= 0.5) {
         const w = moved * (dcnt / samples.length);
-        this.accSum += clamp(1 - (dsum / dcnt - 2) / 5, 0, 1) * w;
+        const accOff = this.royal ? 1.6 : 2, accDiv = this.royal ? 4.25 : 5;
+        this.accSum += clamp(1 - (dsum / dcnt - accOff) / accDiv, 0, 1) * w;
         this.accW += w;
         this[zone + 'T'] += dt;
         if (Math.random() < dt * 30) spawn({ x: mx + rnd(-1, 1), y: my, vx: rnd(-30, 30), vy: rnd(-40, -10), life: 0.35, color: mcol(0, 1.3), size: 1, gravity: 220 });
@@ -1908,10 +2007,11 @@
       label('Tasaisuus', 118); txt(pct(s.even), 622, 118, { align: 'right' }); S.bar(480, 128, 142, 5, s.even, '#8ab4ff');
       label('Vauhti', 142);
       const vmax = 400, X = (v) => 480 + (clamp(v, 0, vmax) / vmax) * 142;
+      const limFast = this.engFast || ENG_FAST, limSlip = this.engSlip || ENG_SLIP;
       R(480, 153, 142, 8, '#1a1110');
-      R(X(ENG_SLOW), 153, X(ENG_FAST) - X(ENG_SLOW), 8, 'rgba(127,224,122,0.4)');
-      R(X(ENG_FAST), 153, X(ENG_SLIP) - X(ENG_FAST), 8, 'rgba(255,214,122,0.3)');
-      R(X(ENG_SLIP), 153, X(vmax) - X(ENG_SLIP), 8, 'rgba(255,80,60,0.35)');
+      R(X(ENG_SLOW), 153, X(limFast) - X(ENG_SLOW), 8, 'rgba(127,224,122,0.4)');
+      R(X(limFast), 153, X(limSlip) - X(limFast), 8, 'rgba(255,214,122,0.3)');
+      R(X(limSlip), 153, X(vmax) - X(limSlip), 8, 'rgba(255,80,60,0.35)');
       R(X(this.speed) - 1, 151, 2, 12, held() && this.pressIn ? '#ffe08a' : '#8a7a60');
       const zt = this.needRelease ? ['Päästä irti ensin', '#ff9a6a'] : this.zone === 'good' ? ['Hyvä tahti', '#9fe07a']
         : this.zone === 'slow' ? ['Hidas - jälki syvenee', '#ffd27a'] : this.zone === 'fast' ? ['Liian nopea!', '#ff9a4a'] : ['Paina ja seuraa viivaa', '#8a7a60'];
@@ -1925,9 +2025,508 @@
   };
 
   // =====================================================================
+  // 6. JALOKIVIEN ISTUTUS (Kuninkaan kruunu)
+  // =====================================================================
+  const GEM_DEFS = [
+    { name: 'Smaragdi',          col: '#22a055', hi: '#78eca6', lo: '#0f5a2c', r: 16, sway: 5.5, f1: 2.3, f2: 3.7, rate: 1.15, winLo: 0.62, winW: 0.18, cut: 'oct',  w: 1.0 },
+    { name: 'Safiiri',           col: '#2862d8', hi: '#80b8ff', lo: '#122f78', r: 18, sway: 6.8, f1: 2.7, f2: 4.3, rate: 1.30, winLo: 0.66, winW: 0.16, cut: 'oval', w: 1.0 },
+    { name: 'Kuninkaan rubiini', col: '#e0283c', hi: '#ff8e9a', lo: '#780e1a', r: 22, sway: 9.5, f1: 3.4, f2: 5.5, rate: 1.55, winLo: 0.72, winW: 0.13, cut: 'hex',  w: 1.4 },
+    { name: 'Safiiri',           col: '#2862d8', hi: '#80b8ff', lo: '#122f78', r: 18, sway: 6.8, f1: 2.9, f2: 4.5, rate: 1.32, winLo: 0.66, winW: 0.16, cut: 'oval', w: 1.0 },
+    { name: 'Smaragdi',          col: '#22a055', hi: '#78eca6', lo: '#0f5a2c', r: 16, sway: 5.5, f1: 2.4, f2: 3.9, rate: 1.18, winLo: 0.62, winW: 0.18, cut: 'oct',  w: 1.0 },
+  ];
+  const PRONG_DIRS = [
+    { name: 'Ylä',   dx: 0,  dy: -1 },
+    { name: 'Oikea', dx: 1,  dy: 0  },
+    { name: 'Ala',   dx: 0,  dy: 1  },
+    { name: 'Vasen', dx: -1, dy: 0  },
+  ];
+  const GEM_HELP = {
+    place: ['Aseta jalokivi kultapesään: kohdista kivi keskelle kun rengas hohtaa vihreänä ja laske klikkaamalla tai välilyönnillä. Varo käden tärinää!',
+      'Hiiri: kohdista | Klikkaus / Välilyönti: laske kivi | Esc: luovu'],
+    prong: ['Taivuta 4 kultakynttä vuorotellen: pidä hiiri tai välilyönti pohjassa ja päästä irti vihreällä alueella. Punaisella jalokivi halkeaa!',
+      'Pidä hiiri / Välilyönti pohjassa -> päästä irti vihreällä | Esc: luovu'],
+  };
+
+  function drawFacetGem(cx, cy, r, g, cracked, t, seed) {
+    cx = Math.round(cx); cy = Math.round(cy); r = Math.max(3, Math.round(r));
+    const col = cracked ? g.lo : g.col;
+    const hi = cracked ? g.col : g.hi;
+    const lo = g.lo;
+    // Ulkoreuna ja perusmuoto leikkauksen mukaan
+    for (let dy = -r; dy <= r; dy++) {
+      let half;
+      if (g.cut === 'oct') {
+        const ay = Math.abs(dy), cut = Math.round(r * 0.42);
+        half = ay <= r - cut ? r : Math.max(0, r - (ay - (r - cut)));
+      } else if (g.cut === 'hex') {
+        const ay = Math.abs(dy);
+        half = ay <= r * 0.45 ? r : Math.max(0, Math.round(r * (1 - (ay - r * 0.45) / (r * 0.62))));
+      } else {
+        half = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)) * 0.92);
+      }
+      if (half <= 0) continue;
+      R(cx - half, cy + dy, half * 2 + 1, 1, lo);
+      if (half > 1 && Math.abs(dy) < r - 1) {
+        const inner = Math.max(1, half - 2);
+        R(cx - inner, cy + dy, inner * 2 + 1, 1, col);
+      }
+    }
+    // Ylävasemman fasetin korostus ja pöytäfasetti
+    const tr = Math.max(2, Math.round(r * 0.52));
+    if (r >= 6) {
+      for (let dy = -tr; dy <= tr; dy++) {
+        const hw = Math.max(0, Math.round(tr - Math.abs(dy) * 0.45));
+        if (hw <= 0) continue;
+        R(cx - hw, cy + dy, hw * 2 + 1, 1, dy < 0 ? hi : col);
+      }
+      // Keskitaulu hieman tummempi syvyyden luomiseksi
+      const cr = Math.max(1, Math.round(r * 0.34));
+      R(cx - cr, cy - cr, cr * 2 + 1, cr * 2 + 1, col);
+      // Kirkas kiilto ylävasemmalla
+      R(cx - Math.round(r * 0.42), cy - Math.round(r * 0.42), Math.max(2, Math.round(r * 0.24)), Math.max(1, Math.round(r * 0.16)), '#ffffff');
+    } else {
+      R(cx - 1, cy - 1, 2, 1, '#ffffff');
+    }
+    if (cracked) {
+      // Halkeamaviivat kiven yli
+      lineDraw(cx - Math.round(r * 0.65), cy - Math.round(r * 0.5), cx + Math.round(r * 0.15), cy + Math.round(r * 0.05), '#180c0c', 1);
+      lineDraw(cx + Math.round(r * 0.15), cy + Math.round(r * 0.05), cx + Math.round(r * 0.6), cy + Math.round(r * 0.55), '#180c0c', 1);
+      lineDraw(cx + Math.round(r * 0.15), cy + Math.round(r * 0.05), cx - Math.round(r * 0.25), cy + Math.round(r * 0.55), '#2a1414', 1);
+      lineDraw(cx - Math.round(r * 0.6), cy - Math.round(r * 0.45), cx + Math.round(r * 0.1), cy + Math.round(r * 0.08), 'rgba(255,255,255,0.45)', 1);
+    } else if (t != null && Math.sin(t * 5.2 + (seed || 0) * 1.9) > 0.62) {
+      const sx = cx + Math.round(r * 0.3), sy = cy - Math.round(r * 0.35);
+      R(sx - 2, sy, 5, 1, '#ffffff');
+      R(sx, sy - 2, 1, 5, '#ffffff');
+    }
+  }
+
+  const GEMSET = {
+    key: 'gemset', label: 'Jalokivien istutus', short: 'Jalokivet', station: 'bench', needsHeat: false,
+    get help() { return GEM_HELP[this.sub] || GEM_HELP.place; },
+    enter() {
+      this.ended = false; this.endT = -1;
+      F.h = Math.min(num(F.h, 0), 0.1);
+      this.zcx = 258; this.zcy = 186;
+      this.spares = 2;
+      this.crackedTotal = 0;
+      this.idx = 0;
+      this.pauseT = 0;
+      this.last = null; this.lastT = 9;
+      this.sockets = GEM_DEFS.map((g, i) => ({
+        i, g, st: 'pending', score: 0, offX: 0, offY: 0, crooked: false, scratches: [],
+      }));
+      this.startSocket(0);
+    },
+    startSocket(i) {
+      this.idx = i;
+      if (i >= this.sockets.length) {
+        this.endT = 0.75;
+        return;
+      }
+      this.sub = 'place';
+      this.ph = rnd(0, TAU);
+      this.waitRelease = held() || keyHeld('Space');
+      this.pressing = false;
+      this.press = 0;
+      this.pressSrc = null;
+      this.prongIdx = 0;
+      this.prongs = [false, false, false, false];
+      this.curPlaceScore = 100;
+      this.curProngScores = [];
+      this.curLoosePen = 0;
+      this.curScratchPen = 0;
+      this.flashT = 0;
+    },
+    gemPos() {
+      const sock = this.sockets[this.idx];
+      if (!sock) return { x: this.zcx, y: this.zcy };
+      const g = sock.g, t = num(F.t, 0);
+      const bx = clamp(S.input.x, 90, 426);
+      const by = clamp(S.input.y, 132, 268);
+      const tx = Math.sin(t * g.f1 + this.ph) * g.sway + Math.cos(t * g.f2 + this.ph * 1.7) * (g.sway * 0.55);
+      const ty = Math.cos(t * (g.f1 * 1.13) + this.ph * 0.6) * (g.sway * 0.85) + Math.sin(t * (g.f2 * 0.91) + this.ph * 2.1) * (g.sway * 0.5);
+      return { x: bx + tx, y: by + ty };
+    },
+    update(dt) {
+      if (this.ended) return;
+      this.lastT += dt;
+      if (this.flashT > 0) this.flashT = Math.max(0, this.flashT - dt);
+      if (this.endT >= 0) {
+        this.endT -= dt;
+        if (this.endT < 0) this.finish();
+        return;
+      }
+      if (this.pauseT > 0) {
+        this.pauseT -= dt;
+        if (this.pauseT <= 0) this.startSocket(this.idx + 1);
+        return;
+      }
+      const sock = this.sockets[this.idx];
+      if (!sock) { this.finish(); return; }
+      if (this.waitRelease) {
+        if (!held() && !keyHeld('Space')) this.waitRelease = false;
+        else return;
+      }
+      if (this.sub === 'place') this.updPlace(sock);
+      else if (this.sub === 'prong') this.updProng(sock, dt);
+    },
+    updPlace(sock) {
+      if (!((clicked() && inArea()) || key('Space'))) return;
+      const g = sock.g;
+      const p = this.gemPos();
+      const dx = p.x - this.zcx, dy = p.y - this.zcy;
+      const d = Math.hypot(dx, dy);
+      if (d <= 5) {
+        this.curPlaceScore = 100;
+        sock.offX = dx; sock.offY = dy;
+        this.sub = 'prong';
+        this.waitRelease = true;
+        this.flashT = 0.25;
+        sfx('gemSet');
+        burst(this.zcx, this.zcy, 18, { colors: ['#fff6c8', '#ffd860', '#ffffff'], speed: 120, life: 0.5 });
+        floatT('Täydellinen asettelu!', this.zcx, this.zcy - 36, '#9fe07a');
+        setLast(this, 'Täydellinen!', '#ffe08a');
+      } else if (d <= 12) {
+        this.curPlaceScore = Math.round(lerp(82, 54, (d - 5) / 7));
+        sock.offX = dx; sock.offY = dy;
+        if (d > 9) {
+          sock.crooked = true;
+          addFlaw('Vino jalokivi', this.zcx, this.zcy - 18);
+        }
+        this.sub = 'prong';
+        this.waitRelease = true;
+        this.flashT = 0.2;
+        sfx('gemSet', { pitch: 0.88, vol: 0.85 });
+        burst(this.zcx, this.zcy, 8, { colors: SPARKS, speed: 80, life: 0.35 });
+        floatT(d > 9 ? 'Vino jalokivi!' : 'Hieman vino', this.zcx, this.zcy - 36, d > 9 ? '#ff9a4a' : '#ffd27a');
+        setLast(this, d > 9 ? 'Vino!' : 'Hieman vino', d > 9 ? '#ff9a4a' : '#ffd27a');
+      } else if (d <= 20) {
+        sfx('clang'); shake(2);
+        addFlaw('Naarmu istutuksessa', p.x, p.y - 10);
+        this.curScratchPen += 8;
+        sock.scratches.push({ x: clamp(dx, -26, 26), y: clamp(dy, -26, 26) });
+        burst(p.x, p.y, 10, { colors: ['#ffd860', '#ffffff'], speed: 95, life: 0.35 });
+        floatT('Lipesi! Naarmu istutuksessa', this.zcx, this.zcy - 36, '#ff9a4a');
+        setLast(this, 'Lipesi!', '#ff9a4a');
+      } else {
+        // Yli 20 px: kivi putoaa ja halkeaa
+        this.crackedTotal++;
+        sfx('gemCrack'); shake(5);
+        burst(p.x, p.y, 26, { colors: [g.col, g.hi, g.lo, '#ffffff'], speed: 160, life: 0.65, gravity: 240 });
+        if (this.spares > 0) {
+          this.spares--;
+          floatT('Kivi putosi ja halkesi! Varakivi käytetty!', this.zcx, this.zcy - 36, '#ff6a4a');
+          setLast(this, 'Varakivi!', '#ff6a4a');
+          this.waitRelease = true;
+        } else {
+          addFlaw('Haljennut jalokivi', this.zcx, this.zcy - 20);
+          addFlaw('Puuttuva jalokivi', this.zcx, this.zcy - 6);
+          sock.st = 'missing';
+          sock.score = 0;
+          floatT('Kivi halkesi! Pesä jäi tyhjäksi!', this.zcx, this.zcy - 36, '#ff4a3a');
+          setLast(this, 'Puuttuu!', '#ff4a3a');
+          this.pauseT = 0.75;
+        }
+      }
+    },
+    updProng(sock, dt) {
+      const g = sock.g;
+      const winLo = g.winLo, winHi = g.winLo + g.winW;
+      if (!this.pressing) {
+        const sp = key('Space'), ms = clicked() && inArea();
+        if (sp || ms) {
+          this.pressing = true;
+          this.press = 0;
+          this.pressSrc = sp ? 'key' : 'mouse';
+        }
+        return;
+      }
+      const stillDown = this.pressSrc === 'key' ? keyHeld('Space') : held();
+      if (stillDown) {
+        this.press += g.rate * dt;
+        if (this.press >= 1.0) {
+          this.crackProng(sock);
+        }
+        return;
+      }
+      // Päästettiin irti: arvioi paine
+      const v = this.press;
+      this.pressing = false;
+      this.press = 0;
+      if (v > winHi) {
+        this.crackProng(sock);
+      } else if (v >= winLo) {
+        const center = (winLo + winHi) / 2;
+        const dist = Math.abs(v - center) / Math.max(0.01, g.winW / 2);
+        const pq = lerp(100, 84, dist);
+        this.prongs[this.prongIdx] = true;
+        this.curProngScores.push(pq);
+        const dir = PRONG_DIRS[this.prongIdx];
+        const px = this.zcx + sock.offX + dir.dx * (g.r + 2);
+        const py = this.zcy + sock.offY + dir.dy * (g.r + 2);
+        sfx('gemSet', { pitch: 1 + this.prongIdx * 0.06 });
+        burst(px, py, 14, { colors: ['#fff6c8', '#ffd860', '#ffffff'], speed: 105, life: 0.45 });
+        floatT(dist < 0.45 ? 'Täydellinen kynsi!' : 'Kynsi kiinni!', px, py - 14, dist < 0.45 ? '#ffe08a' : '#9fe07a');
+        setLast(this, dist < 0.45 ? 'Täydellinen!' : 'Hyvä!', dist < 0.45 ? '#ffe08a' : '#9fe07a');
+        this.prongIdx++;
+        if (this.prongIdx >= 4) {
+          const score = clamp(0.42 * this.curPlaceScore + 0.58 * avg(this.curProngScores) - this.curLoosePen - this.curScratchPen, 0, 100);
+          sock.st = 'set';
+          sock.score = score;
+          this.flashT = 0.35;
+          burst(this.zcx, this.zcy, 22, { colors: [g.hi, '#fff6c8', '#ffd860', '#ffffff'], speed: 140, life: 0.6 });
+          floatT(g.name + ' istutettu!', this.zcx, this.zcy - 40, '#9fe07a');
+          setLast(this, 'Istutettu!', '#9fe07a');
+          this.pauseT = 0.6;
+        }
+      } else {
+        // Liian aikaisin -> löysä kynsi (-6 p), yritä uudelleen
+        this.curLoosePen += 6;
+        sfx('click', { pitch: 0.72 });
+        floatT('Löysä kynsi! (-6 p)', this.zcx, this.zcy - 36, '#ffd27a');
+        setLast(this, 'Löysä!', '#ffd27a');
+      }
+    },
+    crackProng(sock) {
+      const g = sock.g;
+      this.pressing = false;
+      this.press = 0;
+      this.crackedTotal++;
+      sfx('gemCrack'); shake(5);
+      burst(this.zcx, this.zcy, 28, { colors: [g.col, g.hi, g.lo, '#ffffff'], speed: 175, life: 0.7, gravity: 220 });
+      if (this.spares > 0) {
+        this.spares--;
+        floatT('Jalokivi halkesi! Varakivi käytetty!', this.zcx, this.zcy - 36, '#ff6a4a');
+        setLast(this, 'Varakivi!', '#ff6a4a');
+        this.sub = 'place';
+        this.waitRelease = true;
+        this.prongIdx = 0;
+        this.prongs = [false, false, false, false];
+        this.curPlaceScore = 100;
+        this.curProngScores = [];
+        this.curLoosePen = 0;
+        sock.offX = 0;
+        sock.offY = 0;
+        sock.crooked = false;
+      } else {
+        addFlaw('Haljennut jalokivi', this.zcx, this.zcy - 18);
+        sock.st = 'cracked';
+        sock.score = 15;
+        floatT('Jalokivi halkesi! Varakivet loppu!', this.zcx, this.zcy - 36, '#ff4a3a');
+        setLast(this, 'Haljennut!', '#ff4a3a');
+        this.pauseT = 0.8;
+      }
+    },
+    finish() {
+      if (this.ended) return;
+      let wSum = 0, sSum = 0, setN = 0, missN = 0;
+      for (const s of this.sockets) {
+        wSum += s.g.w;
+        sSum += s.score * s.g.w;
+        if (s.st === 'set') setN++;
+        if (s.st === 'missing') missN++;
+      }
+      const sparesUsed = 2 - this.spares;
+      const score = clamp((wSum > 0 ? sSum / wSum : 0) - sparesUsed * 3, 0, 100);
+      const notes = [
+        'Istutettu ' + setN + ' / 5 jalokiveä' + (this.crackedTotal ? ', halkeamia ' + this.crackedTotal : ', ei halkeamia'),
+        'Varakiviä jäljellä ' + this.spares + ' / 2' + (missN ? ', puuttuvia ' + missN : ''),
+      ];
+      sfx('whoosh');
+      endPh(this, score, notes);
+    },
+    drawCrownStrip(t) {
+      S.panel(58, 44, 400, 62, 'dark');
+      // Kultaisen kruunun etukaari
+      const xs = [114, 186, 258, 330, 402];
+      const ys = [86, 82, 79, 82, 86];
+      const spireH = [14, 18, 24, 18, 14];
+      for (let x = 82; x <= 434; x++) {
+        const u = (x - 258) / 176;
+        const archY = Math.round(78 + u * u * 10);
+        R(x, archY - 8, 1, 18, '#b88218');
+        R(x, archY - 8, 1, 2, '#ffe888');
+        R(x, archY - 6, 1, 2, '#e8b62c');
+        R(x, archY + 8, 1, 2, '#6a460a');
+      }
+      // 5 sakaraa pesien yllä
+      for (let i = 0; i < 5; i++) {
+        const sx = xs[i], sy = ys[i], h = spireH[i];
+        for (let dy = 0; dy < h; dy++) {
+          const hw = Math.max(1, Math.round((1 - dy / h) * (i === 2 ? 12 : 9)));
+          R(sx - hw, sy - 8 - dy, hw * 2 + 1, 1, dy > h - 4 ? '#ffe888' : '#d8a424');
+        }
+        // Kärkihelmi
+        disc(sx, sy - 9 - h, i === 2 ? 3 : 2, '#fff098');
+      }
+      // 5 jalokivipesää
+      for (let i = 0; i < 5; i++) {
+        const sock = this.sockets[i], sx = xs[i], sy = ys[i];
+        const r = i === 2 ? 9 : 7;
+        disc(sx, sy, r + 2, '#5a3a08');
+        disc(sx, sy, r, '#1a100c');
+        if (sock.st === 'set') {
+          drawFacetGem(sx, sy, r, sock.g, false, t, i);
+        } else if (sock.st === 'cracked') {
+          drawFacetGem(sx, sy, r, sock.g, true, null, i);
+        } else if (sock.st === 'missing') {
+          lineDraw(sx - 4, sy - 4, sx + 4, sy + 4, '#ff5a4a', 1);
+          lineDraw(sx + 4, sy - 4, sx - 4, sy + 4, '#ff5a4a', 1);
+        }
+        if (i === this.idx && this.pauseT <= 0 && this.endT < 0) {
+          ringPx(sx, sy, r + 4 + Math.sin(t * 7) * 1.2, '#fff098', 1);
+        }
+      }
+    },
+    drawProng(cx, cy, r, k, bent, active, pressFrac) {
+      const d = PRONG_DIRS[k];
+      // Pituus ja sisäänkääntyminen
+      const bend = bent ? 1 : active ? clamp(pressFrac, 0, 1.15) : 0;
+      const outer = r + 13 - bend * 10;
+      const inner = r + 3 - bend * 7;
+      const x0 = cx + d.dx * outer, y0 = cy + d.dy * outer;
+      const x1 = cx + d.dx * inner, y1 = cy + d.dy * inner;
+      const w = d.dx === 0 ? 7 : Math.max(4, Math.abs(Math.round(x1 - x0)) + 4);
+      const h = d.dy === 0 ? 7 : Math.max(4, Math.abs(Math.round(y1 - y0)) + 4);
+      const rx = Math.round(Math.min(x0, x1) - (d.dx === 0 ? 3 : 2));
+      const ry = Math.round(Math.min(y0, y1) - (d.dy === 0 ? 3 : 2));
+      R(rx, ry, w, h, bent ? '#e8b62c' : '#c8921c');
+      R(rx + 1, ry + 1, Math.max(1, w - 2), Math.max(1, h - 2), bent ? '#fff098' : '#e8b62c');
+      if (active) outline(rx - 1, ry - 1, w + 2, h + 2, '#ffffff');
+    },
+    draw() {
+      if (!this.sockets) return;
+      const t = num(F.t, 0);
+      this.drawCrownStrip(t);
+
+      // Zoomattu istutusalue keskellä
+      S.panel(58, 112, 400, 182, 'dark');
+      R(64, 118, 388, 170, '#1c1116');
+      outline(64, 118, 388, 170, '#3a222a');
+
+      const sock = this.sockets[this.idx];
+      const cx = this.zcx, cy = this.zcy;
+
+      if (sock) {
+        const g = sock.g;
+        const bezR = g.r + 7;
+        // Kultainen pesä
+        disc(cx + 2, cy + 3, bezR + 3, 'rgba(0,0,0,0.45)');
+        disc(cx, cy, bezR + 2, '#6a460a');
+        disc(cx, cy, bezR, '#d8a424');
+        ringPx(cx, cy, bezR - 1, '#fff098', 1);
+        disc(cx, cy, g.r + 1, '#120a08');
+        ringPx(cx, cy, g.r + 1, '#5a3a08', 1);
+
+        // Mahdolliset naarmut pesässä
+        for (const sc of sock.scratches) {
+          lineDraw(cx + sc.x - 4, cy + sc.y - 2, cx + sc.x + 5, cy + sc.y + 3, '#fff0b8', 1);
+          lineDraw(cx + sc.x - 4, cy + sc.y - 1, cx + sc.x + 5, cy + sc.y + 4, '#4a3008', 1);
+        }
+
+        // 4 kultakynttä (jos place-vaiheessa, kaikki auki; prong-vaiheessa piirretään kiven päälle taivutetut)
+        if (this.sub === 'place') {
+          for (let k = 0; k < 4; k++) this.drawProng(cx, cy, g.r, k, false, false, 0);
+          // Kohderengas
+          const gp = this.gemPos();
+          const dist = Math.hypot(gp.x - cx, gp.y - cy);
+          const ringC = dist <= 5 ? '#7fe07a' : dist <= 12 ? '#ffd27a' : 'rgba(255,240,200,0.5)';
+          ringPx(cx, cy, 5, ringC, dist <= 5 ? 2 : 1);
+          R(cx - 2, cy, 5, 1, ringC); R(cx, cy - 2, 1, 5, ringC);
+          if (this.pauseT <= 0) {
+            // Jalokivi seuraa hiirtä + tärinä
+            drawFacetGem(gp.x, gp.y, g.r, g, false, t, this.idx);
+            // Pieni kohdistuspiste kiven keskellä
+            R(Math.round(gp.x), Math.round(gp.y), 1, 1, dist <= 5 ? '#7fe07a' : '#ffffff');
+          }
+          txt(this.pauseT > 0 ? 'Pesä jäi tyhjäksi!' : (dist <= 5 ? 'Täydellinen kohta - laske nyt!' : 'Kohdista ' + g.name.toLowerCase() + ' pesään'), cx, 124, { align: 'center', color: this.pauseT > 0 ? '#ff5a4a' : (dist <= 5 ? '#9fe07a' : '#ffe08a') });
+        } else {
+          // Prong-vaihe: kivi istuu pesässä, taivutetaan 4 kynttä
+          const gx = cx + sock.offX, gy = cy + sock.offY;
+          const cracked = sock.st === 'cracked';
+          if (sock.st !== 'missing') drawFacetGem(gx, gy, g.r, g, cracked, t, this.idx);
+          const winHi = g.winLo + g.winW;
+          const pFrac = winHi > 0 ? this.press / winHi : 0;
+          for (let k = 0; k < 4; k++) {
+            const active = this.pauseT <= 0 && k === this.prongIdx;
+            this.drawProng(cx, cy, g.r, k, this.prongs[k], active, pFrac);
+          }
+          const pn = PRONG_DIRS[Math.min(3, this.prongIdx)].name;
+          txt(this.pauseT > 0 ? (sock.st === 'set' ? 'Jalokivi istutettu!' : 'Jalokivi haljennut!') : 'Taivuta kynsi: ' + pn + ' (' + (this.prongIdx + 1) + '/4)', cx, 124, { align: 'center', color: '#ffe08a' });
+
+          // Painemittari pesän alla
+          const bx = 118, by = 252, bw = 280, bh = 14;
+          R(bx - 2, by - 2, bw + 4, bh + 4, '#0c0806');
+          R(bx, by, bw, bh, '#241818');
+          const xLo = bx + Math.round(g.winLo * bw);
+          const xHi = bx + Math.round((g.winLo + g.winW) * bw);
+          // Keltainen alku (liian löysä), vihreä ikkuna, punainen vaara-alue
+          R(bx, by, xLo - bx, bh, 'rgba(210,170,80,0.22)');
+          R(xLo, by, Math.max(2, xHi - xLo), bh, 'rgba(110,224,110,0.58)');
+          R(xHi, by, Math.max(2, bx + bw - xHi), bh, 'rgba(235,64,54,0.55)');
+          R(xLo, by - 2, 1, bh + 4, '#9fe07a');
+          R(xHi, by - 2, 1, bh + 4, '#ff5a4a');
+          // Nykyinen paine
+          const fillW = Math.round(clamp(this.press, 0, 1) * bw);
+          const pCol = this.press > winHi ? '#ff4a3a' : this.press >= g.winLo ? '#9fe07a' : '#ffd27a';
+          if (fillW > 0) R(bx, by + 2, fillW, bh - 4, pCol);
+          R(bx + fillW - 1, by - 2, 2, bh + 4, '#ffffff');
+          txt('Löysä', bx + 2, by + 17, { color: '#c8b08a' });
+          txt('Täydellinen', Math.round((xLo + xHi) / 2), by + 17, { align: 'center', color: '#9fe07a' });
+          txt('Halkeaa!', bx + bw, by + 17, { align: 'right', color: '#ff6a5a' });
+        }
+
+        if (this.flashT > 0) {
+          ringPx(cx, cy, bezR + 5 + (0.35 - this.flashT) * 24, 'rgba(255,246,200,' + clamp(this.flashT * 3, 0, 0.9).toFixed(2) + ')', 2);
+        }
+      } else {
+        txt('Kaikki jalokivet käsitelty!', cx, cy - 6, { align: 'center', scale: 2, color: '#9fe07a' });
+      }
+
+      // Oikea paneeli
+      rightPanel('Jalokivien istutus');
+      const curNum = Math.min(5, this.idx + 1);
+      const doneN = this.sockets.filter((s) => s.st !== 'pending').length;
+      label('Kivi', 64); txt(curNum + ' / 5', 622, 64, { align: 'right' });
+      S.bar(480, 74, 142, 5, doneN / 5, '#ffd27a');
+      if (sock) {
+        txt(sock.g.name, 480, 86, { color: sock.g.hi });
+        if (this.idx === 2) txt('Suurin ja herkin!', 480, 96, { color: '#ff9a8a' });
+      }
+      label('Varakivet', 112); txt(this.spares + ' / 2', 622, 112, { align: 'right', color: this.spares > 0 ? '#9fe07a' : '#ff5a4a' });
+      for (let k = 0; k < 2; k++) {
+        const sx = 490 + k * 20, sy = 128;
+        if (k < this.spares) drawFacetGem(sx, sy, 5, sock ? sock.g : GEM_DEFS[2], false, t, k + 10);
+        else { ringPx(sx, sy, 5, '#4a3830', 1); lineDraw(sx - 3, sy - 3, sx + 3, sy + 3, '#6a4040', 1); }
+      }
+      label('Vaihe', 146);
+      if (this.sub === 'place') {
+        txt('1. Asettelu', 480, 158, { color: '#ffe08a' });
+        txt('Keskitä kivi pesään', 480, 170, { color: '#c8b08a' });
+        txt('ja klikkaa / Välilyönti.', 480, 180, { color: '#c8b08a' });
+        if (sock) {
+          const gp = this.gemPos();
+          const d = Math.round(Math.hypot(gp.x - cx, gp.y - cy));
+          txt('Etäisyys: ' + d + ' px', 480, 196, { color: d <= 5 ? '#9fe07a' : d <= 12 ? '#ffd27a' : '#ff8a6a' });
+        }
+      } else {
+        txt('2. Kynsien taivutus', 480, 158, { color: '#ffe08a' });
+        for (let k = 0; k < 4; k++) {
+          R(480 + k * 22, 170, 18, 7, this.prongs[k] ? '#9fe07a' : k === this.prongIdx ? '#ffd27a' : '#3a2a20');
+        }
+        txt('Pidä pohjassa ja', 480, 184, { color: '#c8b08a' });
+        txt('vapauta vihreällä!', 480, 194, { color: '#9fe07a' });
+        txt('Punainen = halkeaa!', 480, 206, { color: '#ff6a5a' });
+      }
+      if (this.last && this.lastT < 1.3) txt(this.last.t, 551, 228, { align: 'center', scale: 2, color: this.last.c });
+      txt('Halkeamia: ' + this.crackedTotal, 480, 258, { color: this.crackedTotal ? '#ff6a5a' : '#8a7a60' });
+    },
+  };
+
+  // =====================================================================
   // Rekisteröinti
   // =====================================================================
-  const DEFS = { weld: WELD, fold: FOLD, dish: DISH, rivet: RIVET, engrave: ENGRAVE };
+  const DEFS = { weld: WELD, fold: FOLD, dish: DISH, rivet: RIVET, engrave: ENGRAVE, gemset: GEMSET };
   for (const k of Object.keys(DEFS)) {
     try { K.register(k, DEFS[k]); } catch (e) { warnOnce('register ' + k, e); }
   }
@@ -1935,6 +2534,8 @@
     ['Kylmä sauma', 10, 20], ['Kuonasulkeuma', 7, 12], ['Kerrokset irtoavat', 12, 18],
     ['Ohut kohta', 8, 14], ['Kuhmurainen kupu', 6, 4], ['Löysä niitti', 6, 12],
     ['Vino niitti', 5, 6], ['Lipsahtanut kaiverrus', 6, 0],
+    ['Haljennut jalokivi', 14, 6], ['Vino jalokivi', 8, 4],
+    ['Puuttuva jalokivi', 16, 5], ['Naarmu istutuksessa', 5, 2],
   ];
   for (const f of FLAWS) call(K.flawPenalty, f);
   const WEIGHTS = [
@@ -1943,6 +2544,7 @@
     ['dish', 0.3, { durability: 0.35, beauty: 0.3 }],
     ['rivet', 0.2, { durability: 0.45 }],
     ['engrave', 0.2, { beauty: 0.6 }],
+    ['gemset', 0.30, { beauty: 1.0, durability: 0.35 }],
   ];
   for (const w of WEIGHTS) call(K.scoreWeight, w);
 })();

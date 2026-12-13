@@ -101,6 +101,23 @@
       recipe: { price: 280, minRep: 35, source: 'merchant',
         desc: 'Pronssiin lisätään reilusti tinaa. Kaunis kuin hopea, mutta pehmeä ja helppo polttaa.' },
     },
+    gold: {
+      id: 'gold', name: 'Kulta', elat: 'kullasta', cost: 35, minRep: 60,
+      colors: ['#5a3d0a', '#a87414', '#e8b62c', '#fff098'],
+      heat: { lo: 0.34, hi: 0.44 },      // hyvin kapea takomisikkuna
+      burn: 0.50,                         // sulaa/palaa heti jos ei varo
+      cool: 0.068,                        // jäähtyy nopeasti
+      quench: { temp: 0.36, time: 2.2 },
+      props: { weight: 1.45, hardness: 0.12, toughness: 0.30, beauty: 1.0 },
+      value: 3.2,
+      heatRate: 1.55,                     // kuumenee erittäin nopeasti
+      hardenable: 0.0,
+      desc: 'Kuninkaallisen puhdasta kultaa. Kuumenee hetkessä ja sulaa varomattoman käsiin.',
+      weld: 0.46,                         // 0.04 alle palamisrajan!
+      extraStages: null,
+      recipe: { price: 0, minRep: 60, source: 'king',
+        desc: 'Kuninkaan hovista opittu kullantaonnan taito.' },
+    },
   };
 
   // ---------------------------------------------------------------------------
@@ -395,6 +412,20 @@
     '.#####################',
     '..###################.',
   ];
+  const SHAPE_CROWN = [
+    '.............##.............',
+    '............####............',
+    '.......##....##....##.......',
+    '......####..####..####......',
+    '.##....##...####...##....##.',
+    '####..####..####..####..####',
+    '.###..####.######.####..###.',
+    '.##########################.',
+    '.##########################.',
+    '..########################..',
+    '..########################..',
+    '..########################..',
+  ];
 
   // Terän laskenta pohjakuviosta (ajetaan kerran latauksessa, ei riippuvuuksia).
   function rightEdge(shape) {
@@ -616,6 +647,22 @@
       group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench', 'engrave'], masterOf: 'helmet',
       recipe: { price: 600, minRep: 65, source: 'merchant',
         desc: 'Umpinainen ruukkukypärä silmärakoineen. Turnauksissa ei katsota hintaa, vaan kiiltoa.' },
+    },
+
+    // --- Kuninkaan haaste ---
+    crown: {
+      id: 'crown', name: 'Kuninkaan kruunu', part: 'kuninkaan kruunun', gen: 'kuninkaan kruunun',
+      group: 'koriste', basePrice: 300, minRep: 999,
+      units: { min: 4, max: 4, ideal: 4 },
+      hits: 24, grind: false, time: 360,
+      shape: SHAPE_CROWN,
+      edge: null,
+      wishes: ['beautiful', 'durable'],
+      stages: ['heat', 'hammer', 'weld', 'shape', 'engrave', 'gemset'],
+      masterOf: null,
+      royalOnly: true,
+      recipe: { price: 0, minRep: 999, source: 'king',
+        desc: 'Kuninkaan jalokivin koristeltu kultakruunu.' },
     },
   };
 
@@ -1133,6 +1180,36 @@
       'Velaksi en myy. Viimeinen velallinen pakeni Ruotsiin, ja hevoseni kanssa.',
       'Säästä vielä hetki. Minä en katoa minnekään. No, kylläkin, mutta palaan.',
     ],
+
+    // --- Laajennus 4: Kuninkaan kruunuhaaste ---
+    king: {
+      arrive: [
+        'Seppä! Olemme kuulleet taidoistasi koko valtakunnassa.',
+        'Nouse, seppä. Valtakunta tarvitsee parhaan vasaran, ja meidät ohjattiin luoksesi.',
+      ],
+      order: [
+        'Taot meille uuden kuninkaan kruunun kullasta ja jalokivistä. Toimme itse puhtaimman kullan ja hovimme kalleimmat kivet. Emme hyväksy mitään täydellisyyttä vähempää.',
+      ],
+      guardWarn: [
+        'Kuningasta ei pidä odotuttaa, seppä.',
+        'Valitse sanasi ja iskusi tarkoin. Majesteetti katsoo.',
+      ],
+      decline: [
+        'Kieltäydyt kuninkaan käskystä? Häpeä! Valtakunta muistaa tämän pelkuruuden.',
+      ],
+      master: [
+        'Uskomaton mestariteos! Kulta hehkuu ja jalokivet loistavat kuin tähdet. Tästä päivästä alkaen olet Kuninkaan kruunuseppä!',
+      ],
+      passed: [
+        'Arvokas ja kelvollinen kruunu. Täytit velvollisuutesi kunnialla, seppä. Ota palkkiosi ja kuninkaallinen kullantaonnan oppi.',
+      ],
+      failed: [
+        'Tätäkö kehtaat tarjota kuninkaallesi? Pois silmistäni! Kruunu hylätään, mutta oppi kullasta jääköön muistutukseksi tappiostasi.',
+      ],
+      day9Hint: [
+        'Huhu kiertää kylällä: huomenna pajaan saapuu itse kuningas...',
+      ],
+    },
   };
 
   // '{price}' -> vars.price. Puuttuva muuttuja jätetään ennalleen.
@@ -1153,7 +1230,7 @@
   const STAGE_NAMES = {
     material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
     grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
-    engrave: 'Kaiverrus',
+    engrave: 'Kaiverrus', gemset: 'Jalokivet',
   };
 
   const RECIPE_GROUP_ORDER = ['arki', 'ase', 'varuste', 'koriste', 'seos'];

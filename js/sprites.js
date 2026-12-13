@@ -118,6 +118,7 @@
   const MAT_FALLBACK = {
     damascus: ['#2a2c34', '#5c6070', '#9aa0b0', '#d0d4e0'],
     whitebronze: ['#5a4a2a', '#a08a58', '#d8c48a', '#f4e8c0'],
+    gold: ['#5a3d0a', '#a87414', '#e8b62c', '#fff098'],
   };
   function matCols(id) {
     const D = S.data;
@@ -814,7 +815,7 @@
   const CW = 72, CH = 132, FX = 36, FY = 128;
   const HX = 20, HY = 30, HW = 32, HH = 34;
   const EYE_L = [HX + 7, HY + 16], EYE_R = [HX + 21, HY + 16];
-  const STYLES = ['peasant', 'farmer', 'merchant', 'guard', 'knight', 'noble', 'traveler'];
+  const STYLES = ['peasant', 'farmer', 'merchant', 'guard', 'knight', 'noble', 'traveler', 'king', 'royalGuard'];
   const SKINS = [
     ['#a3684c', '#d29a76', '#ecc09c'], ['#8f5a40', '#bd8260', '#d9a37c'], ['#6a3e28', '#93603f', '#b17a52'],
     ['#4e2c1c', '#70462c', '#8c5c3a'], ['#b07a62', '#e2ae90', '#f6d0b4'], ['#9a6a4a', '#c99a6c', '#e2b98a'],
@@ -830,16 +831,58 @@
     noble:    { cloth: ['#5a2a6a', '#7a2633', '#24456a', '#2f5a4a', '#1f1f2a'], cloth2: ['#e0b440', '#c9cbd2'], hats: ['plume', 'plume', 'circlet'] },
     // kiertelevä kauppias: cloth = matkaviitta, cloth2 = tunika
     traveler: { cloth: ['#5a4a32', '#3f4a3a', '#4a3f36', '#5e3a2a', '#3a3f4a', '#6a5a3a'], cloth2: ['#8a5a20', '#3a4f7a', '#7a2633', '#3c5a33', '#a88236', '#6a3a5a', '#b8a888'], hats: ['widebrim'] },
+    // päivän 10 kuningas ja kuninkaalliset vartijat
+    king:       { cloth: ['#6d142c'], cloth2: ['#e0b440'], hats: ['kingBand'] },
+    royalGuard: { cloth: ['#a81828'], cloth2: ['#e8b62c'], hats: ['royalHelm'] },
   };
   const SCARVES = ['#c0303a', '#e0b440', '#3a7ac0', '#40a060', '#d06a20', '#8a3aa0', '#d04880'];
   const sh3 = (col) => [mul(col, 0.62), col, mix(col, '#f4e9d8', 0.24)];
 
-  function makeLook(style) {
+  function makeLook(style, opts) {
     if (!STYLE_CFG[style]) style = 'peasant';
     const seed = (Math.random() * 0x7fffffff) | 0;
     const r = rng(seed);
     const pick = (a) => a[Math.floor(r() * a.length)];
     const cfg = STYLE_CFG[style];
+    if (style === 'king') {
+      return {
+        style: 'king', seed,
+        skin: 0,
+        hair: 'long',
+        hairColor: '#cdc6bc',
+        beard: 'royal',
+        nose: 'long',
+        eye: '#2c4a6a',
+        cloth: '#6d142c',
+        cloth2: '#e0b440',
+        hat: 'kingBand',
+        charge: 'cross',
+        jewel: '#d92638',
+        plume: '#f4e9d8',
+        wide: 2,
+        cheeks: false,
+      };
+    }
+    if (style === 'royalGuard') {
+      return {
+        style: 'royalGuard', seed,
+        skin: Math.floor(r() * 2),
+        hair: 'short',
+        hairColor: HAIRS[1],
+        beard: 'none',
+        nose: 'long',
+        eye: EYES[0],
+        cloth: '#a81828',
+        cloth2: '#e8b62c',
+        hat: 'royalHelm',
+        charge: 'cross',
+        jewel: '#d92638',
+        plume: '#c81c2e',
+        wide: 1,
+        cheeks: false,
+        side: (opts && opts.side) || 'right',
+      };
+    }
     const hairStyle = pick(['short', 'short', 'bowl', 'long', 'curly', 'bald', 'tied']);
     const beardRoll = r();
     let beard = 'none';
@@ -884,6 +927,56 @@
       for (let j = 0; j < 14; j++) { const hw = j < 9 ? Math.round(j * 0.4) : Math.round((13 - j) * 0.8); R(c, 63 - hw, j, hw * 2 + 1, 1, j < 4 ? P.m3 : P.m2); R(c, 63 + hw, j, 1, 1, P.m1); }
       R(c, 61, 13, 5, 4, P.m1); R(c, 61, 13, 5, 1, P.m3);
     }
+    if (st === 'royalGuard') {
+      // pitkä pystyssä oleva kuninkaallinen hilpari ulommalla puolella (side: 'left' | 'right')
+      const leftSide = L.side === 'left';
+      const hx = leftSide ? 6 : 63;
+      const dir = leftSide ? -1 : 1;
+      // puuvarsi
+      R(c, hx, 18, 3, 110, P.w2); R(c, hx, 18, 1, 110, P.w4); R(c, hx + 2, 18, 1, 110, P.w0);
+      // korkea keihäskärki
+      for (let j = 0; j < 18; j++) {
+        const hw = j < 12 ? Math.floor(j * 0.25) : Math.max(0, Math.floor((17 - j) * 0.5));
+        R(c, hx + 1 - hw, j, hw * 2 + 1, 1, j < 5 ? P.m4 : P.m3);
+        if (hw > 0) R(c, hx + 1 + hw, j, 1, 1, P.m1);
+      }
+      // hilparin kaareva kirvesterä ulospäin + vastapiikki sisäänpäin
+      for (let j = 0; j < 14; j++) {
+        const f = Math.sin((j + 0.5) / 14 * Math.PI);
+        const bw = Math.max(1, Math.round(1 + f * 4.2));
+        const bx = leftSide ? (hx - bw) : (hx + 3);
+        R(c, bx, 14 + j, bw, 1, P.m3);
+        R(c, leftSide ? bx : (bx + bw - 1), 14 + j, 1, 1, P.m4); // kirkas teräreuna
+        if (bw > 2) R(c, leftSide ? (bx + bw - 1) : bx, 14 + j, 1, 1, P.m1);
+      }
+      // vastapiikki
+      const px = leftSide ? (hx + 3) : (hx - 4);
+      R(c, px, 19, 4, 2, P.m2); R(c, px, 19, 4, 1, P.m4);
+      R(c, leftSide ? (px + 2) : px, 21, 2, 1, P.m1);
+      // kultainen kiinnitysrengas ja liehuva kultanauha
+      R(c, hx - 1, 27, 5, 3, '#e8b62c'); R(c, hx - 1, 27, 5, 1, '#fff098'); R(c, hx - 1, 29, 5, 1, '#9a7420');
+      for (let j = 0; j < 13; j++) {
+        const sway = Math.round(Math.sin(j * 0.35) * 0.8);
+        const rx = hx + (leftSide ? -2 : 4) + sway * dir;
+        R(c, rx, 30 + j, 2, 1, j % 4 === 0 ? '#fff098' : '#e8b62c');
+        if (j > 8) R(c, rx + dir, 30 + j, 1, 1, '#9a7420');
+      }
+    }
+    if (st === 'king') {
+      // majesteettinen karmiininpunainen/purppura kuninkaallinen viitta valkoisella kärpännahkareunuksella
+      const K = sh3('#6d142c');
+      for (let j = 0; j < 60; j++) {
+        const w = Math.min(68, 50 + Math.floor(j * 0.32));
+        const x0 = FX - Math.floor(w / 2);
+        R(c, x0, 66 + j, w, 1, j % 9 === 0 ? K[0] : K[1]);
+        // viitan syvät laskokset
+        R(c, x0 + 5, 66 + j, 2, 1, K[0]); R(c, x0 + w - 7, 66 + j, 2, 1, K[0]);
+        // valkoinen kärpännahkareunus reunoilla
+        R(c, x0, 66 + j, 4, 1, '#f4ede0'); R(c, x0 + 3, 66 + j, 1, 1, '#cfc4b0');
+        R(c, x0 + w - 4, 66 + j, 4, 1, '#f4ede0'); R(c, x0 + w - 4, 66 + j, 1, 1, '#cfc4b0');
+        if (j % 7 === 2) { R(c, x0 + 1, 66 + j, 1, 2, P.k1); R(c, x0 + w - 2, 66 + j, 1, 2, P.k1); }
+      }
+    }
     if (st === 'knight') {
       const K = sh3(L.cloth);
       for (let j = 0; j < 58; j++) { const w = 46 + Math.floor(j * 0.35); R(c, FX - Math.floor(w / 2), 68 + j, w, 1, j % 11 === 0 ? K[0] : K[1]); }
@@ -909,7 +1002,7 @@
         R(c, FX + 21, 61, 8, 7, P.m1); R(c, FX + 21, 61, 8, 1, P.m2); R(c, FX + 22, 68, 6, 1, P.m0); R(c, FX + 24, 59, 2, 2, P.m2);
       }
     }
-    if (L.hair === 'long' && L.hat !== 'hood' && L.hat !== 'kettle' && L.hat !== 'nasal') {
+    if (L.hair === 'long' && L.hat !== 'hood' && L.hat !== 'kettle' && L.hat !== 'nasal' && L.hat !== 'royalHelm') {
       const H = sh3(L.hairColor);
       R(c, HX - 2, HY + 10, HW + 4, 42, H[1]); R(c, HX - 2, HY + 10, 3, 42, H[0]); R(c, HX - 1, HY + 50, HW + 2, 3, H[0]);
     }
@@ -925,14 +1018,19 @@
       R(c, FX + hw - 3, y, 2, 1, C1[2]);
     }
     // kädet (hihat) ja kämmenet
-    const armC = st === 'knight' ? sh3(P.m2) : (st === 'farmer' ? C2 : (st === 'guard' ? C2 : C1));
+    const armC = (st === 'knight' || st === 'royalGuard') ? [P.m1, P.m3, P.m4] : (st === 'farmer' ? C2 : (st === 'guard' ? C2 : C1));
     for (const side of [-1, 1]) {
       const ax = side < 0 ? FX - 26 - wd : FX + 19 + wd;
       R(c, ax, 74, 7, 30, armC[1]);
       R(c, ax, 74, 2, 30, armC[0]);
       R(c, ax + 6, 74, 1, 30, armC[2]);
       R(c, ax, 102, 7, 2, armC[0]);
-      R(c, ax, 104, 7, 6, sk[1]); R(c, ax, 104, 2, 6, sk[0]); R(c, ax + 1, 109, 5, 1, sk[0]);
+      if (st === 'royalGuard') {
+        R(c, ax, 86, 7, 2, '#e8b62c'); R(c, ax, 101, 7, 2, '#e8b62c');
+        R(c, ax, 104, 7, 6, P.m2); R(c, ax, 104, 2, 6, P.m1); R(c, ax + 5, 104, 1, 6, P.m4); R(c, ax + 1, 109, 5, 1, P.m0);
+      } else {
+        R(c, ax, 104, 7, 6, sk[1]); R(c, ax, 104, 2, 6, sk[0]); R(c, ax + 1, 109, 5, 1, sk[0]);
+      }
     }
     if (st === 'peasant') {
       R(c, FX - 4, 70, 8, 6, sk[0]); R(c, FX - 2, 76, 4, 3, sk[0]);                         // V-kaula
@@ -1040,6 +1138,83 @@
       for (let j = 0; j < 16; j++) R(c, FX + 5 + Math.floor(j * 0.2), 74 + j, 4, 1, j % 5 === 4 ? s2 : (j % 2 ? SC[1] : SC[0]));
       R(c, FX + 8, 90, 1, 2, SC[1]); R(c, FX + 6, 90, 1, 2, SC[0]);
       R(c, FX - 12, 72, 4, 4, P.gold); R(c, FX - 11, 73, 2, 2, P.goldD);                        // viitan solki
+    } else if (st === 'king') {
+      // syvänpurppura samettitunika kultakirjonnalla
+      const T = sh3('#4c143c');
+      for (let y = 74; y < 113; y++) {
+        const hw = 18 + wd - (y > 96 ? 1 : 0);
+        R(c, FX - hw, y, hw * 2, 1, T[1]);
+        R(c, FX - hw, y, 4, 1, T[0]); R(c, FX + hw - 3, y, 2, 1, T[2]);
+      }
+      // kultainen keskilista ja vaakakoristeet
+      R(c, FX - 2, 75, 4, 38, '#e8b62c'); R(c, FX - 2, 75, 1, 38, '#fff098'); R(c, FX + 1, 75, 1, 38, '#9a7420');
+      for (let k = 0; k < 4; k++) {
+        const by = 80 + k * 7;
+        R(c, FX - 10, by, 7, 2, '#e8b62c'); R(c, FX + 3, by, 7, 2, '#e8b62c');
+        R(c, FX - 10, by, 7, 1, '#fff098'); R(c, FX + 3, by, 7, 1, '#fff098');
+      }
+      // hihansuiden kultareunus
+      for (const s of [-1, 1]) {
+        const ax = s < 0 ? FX - 26 - wd : FX + 19 + wd;
+        R(c, ax, 99, 7, 3, '#e8b62c'); R(c, ax, 99, 7, 1, '#fff098'); R(c, ax, 101, 7, 1, '#9a7420');
+      }
+      // leveä valkoinen kärpännahkakaulus / olkaviitta mustine pilkkuineen
+      for (let i = -26; i <= 26; i++) {
+        const drop = Math.round(11 - (i * i) / 140);
+        const y0 = 66 + (Math.abs(i) > 20 ? 2 : 0);
+        R(c, FX + i, y0, 1, drop, Math.abs(i) > 22 ? '#cfc4b0' : '#f6f0e4');
+        R(c, FX + i, y0, 1, 1, '#ffffff');
+        R(c, FX + i, y0 + drop - 1, 1, 1, '#b8ac98');
+      }
+      for (const px of [-21, -15, -9, -3, 3, 9, 15, 21]) {
+        const py = 69 + (Math.abs(px) % 2 ? 2 : 0);
+        R(c, FX + px, py, 1, 2, P.k1);
+        if (Math.abs(px) < 16) R(c, FX + px + 1, py + 1, 1, 1, '#4a4240');
+      }
+      // kultaiset olkaketjut (kuninkaallinen kääty) rinnalla
+      for (let i = -18; i <= 18; i++) {
+        const cy = Math.round(74 + 14 * (1 - (i / 18) * (i / 18)));
+        const hi = (Math.abs(i) % 3 === 0);
+        R(c, FX + i, cy, 1, 2, hi ? '#fff098' : '#e8b62c');
+        R(c, FX + i, cy + 2, 1, 1, '#9a7420');
+      }
+      // olkasoljet + rinnan suuri rubiinisolki
+      for (const sx of [FX - 19, FX + 15]) {
+        R(c, sx, 71, 4, 4, '#e8b62c'); R(c, sx, 71, 4, 1, '#fff098'); R(c, sx + 1, 72, 2, 2, '#9a7420');
+      }
+      R(c, FX - 4, 71, 8, 6, '#e8b62c'); R(c, FX - 4, 71, 8, 1, '#fff098'); R(c, FX - 4, 76, 8, 1, '#9a7420');
+      R(c, FX - 2, 72, 4, 4, '#d92638'); R(c, FX - 2, 72, 2, 2, '#ff7a88'); R(c, FX - 2, 72, 1, 1, '#ffe0e4');
+      // kuninkaallinen vyö kultasoljella
+      R(c, FX - 20 - wd, 97, 40 + wd * 2, 4, '#3a0c1c'); R(c, FX - 20 - wd, 97, 40 + wd * 2, 1, '#e8b62c');
+      R(c, FX - 3, 96, 6, 6, '#e8b62c'); R(c, FX - 3, 96, 6, 1, '#fff098'); R(c, FX - 1, 98, 2, 2, '#d92638');
+    } else if (st === 'royalGuard') {
+      // kiiltävä teräshaarniska kultareunuksin
+      const M = [P.m0, P.m1, P.m2, P.m3, P.m4];
+      for (let y = 70; y < 113; y++) {
+        const hw = 18 + wd - (y > 96 ? 1 : 0);
+        R(c, FX - hw, y, hw * 2, 1, M[3]);
+        R(c, FX - hw, y, 4, 1, M[1]);
+        R(c, FX + hw - 5, y, 3, 1, M[4]);
+        R(c, FX + hw - 2, y, 2, 1, M[1]);
+      }
+      // kaulapanssari (gorget) kultareunuksella
+      R(c, FX - 8, 63, 16, 8, M[2]); R(c, FX - 8, 63, 16, 2, M[4]); R(c, FX - 8, 70, 16, 1, '#e8b62c');
+      // olkapanssarit kultareunuksin
+      for (const s of [-1, 1]) {
+        const px = s < 0 ? FX - 28 - wd : FX + 16 + wd;
+        R(c, px, 68, 13, 10, M[3]); R(c, px, 68, 13, 2, M[4]); R(c, px, 72, 13, 1, M[2]);
+        R(c, px, 76, 13, 2, '#e8b62c'); R(c, px, 76, 13, 1, '#fff098'); R(c, px, 78, 13, 1, M[0]);
+      }
+      // punainen kuninkaallinen tabardi kultareunuksin ja kultaristillä
+      R(c, FX - 13, 72, 26, 41, '#a81828');
+      R(c, FX - 13, 72, 3, 41, '#6e0c18'); R(c, FX + 10, 72, 3, 41, '#cc283a');
+      R(c, FX - 13, 72, 1, 41, '#e8b62c'); R(c, FX + 12, 72, 1, 41, '#e8b62c');
+      // kultainen risti rinnassa
+      R(c, FX - 2, 77, 4, 17, '#e8b62c'); R(c, FX - 2, 77, 1, 17, '#fff098'); R(c, FX + 1, 77, 1, 17, '#9a7420');
+      R(c, FX - 8, 82, 16, 4, '#e8b62c'); R(c, FX - 8, 82, 16, 1, '#fff098'); R(c, FX - 8, 85, 16, 1, '#9a7420');
+      // vyö kultasoljella
+      R(c, FX - 19 - wd, 97, 38 + wd * 2, 3, P.leatherD);
+      R(c, FX - 3, 96, 6, 5, '#e8b62c'); R(c, FX - 3, 96, 6, 1, '#fff098'); R(c, FX - 1, 98, 2, 1, P.leatherD);
     }
   }
 
@@ -1094,6 +1269,29 @@
       if (L.beard === 'mustache') { R(c, cx - 6, HY + 26, 2, 3, H[1]); R(c, cx + 4, HY + 26, 2, 3, H[1]); }
       else { R(c, cx - 2, HY + 29, 5, 6, H[1]); R(c, cx - 2, HY + 29, 1, 6, H[0]); }
     }
+    if (L.beard === 'royal') {
+      // kuninkaan hopeanharmaa majesteettinen parta
+      const R0 = '#8b857e', R1 = '#cdc6bc', R2 = '#eeebe4';
+      for (let j = 21; j < HH + 10; j++) {
+        const ins = j < HH ? Math.max(0, headInset(j) - 1) : 5 + Math.floor((j - HH) * 1.15);
+        const w = HW - ins * 2;
+        if (w <= 0) continue;
+        R(c, HX + ins, HY + j, w, 1, R1);
+        R(c, HX + ins, HY + j, 3, 1, R0);
+        R(c, HX + ins + w - 2, HY + j, 2, 1, R0);
+        if (w > 10) {
+          R(c, cx - 4, HY + j, 2, 1, R2);
+          R(c, cx + 2, HY + j, 2, 1, R2);
+        } else if (w > 4) {
+          R(c, cx - 1, HY + j, 2, 1, R2);
+        }
+      }
+      // arvokkaat viikset suun yläpuolella (jättää suun selkeästi näkyviin ilmeille)
+      R(c, cx - 7, HY + 24, 14, 2, R1); R(c, cx - 6, HY + 24, 12, 1, R2);
+      R(c, cx - 8, HY + 25, 3, 3, R1); R(c, cx + 5, HY + 25, 3, 3, R1);
+      R(c, cx - 8, HY + 27, 2, 1, R0); R(c, cx + 6, HY + 27, 2, 1, R0);
+      R(c, cx - 4, HY + 26, 8, 3, mix(sk[1], R0, 0.25));
+    }
     // silmät
     for (const [ex, ey] of [EYE_L, EYE_R]) {
       R(c, ex, ey, 4, 4, '#f2ede2');
@@ -1140,7 +1338,7 @@
       R(c, cx - 3, my, 6, 1, mc); R(c, cx - 2, my + 1, 4, 1, sk[0]);
     }
     // hiukset
-    const coverTop = ['hood', 'kettle', 'nasal', 'straw', 'plume', 'beret', 'chaperon', 'coif', 'widebrim'].includes(L.hat);
+    const coverTop = ['hood', 'kettle', 'nasal', 'straw', 'plume', 'beret', 'chaperon', 'coif', 'widebrim', 'royalHelm'].includes(L.hat);
     if (!hood) {
       if (L.hair === 'bald') {
         R(c, HX + 18, HY + 2, 5, 1, sk[2]); R(c, HX + 20, HY + 3, 3, 1, sk[2]);
@@ -1234,6 +1432,48 @@
     } else if (hat === 'circlet') {
       R(c, HX + 1, HY + 5, HW - 2, 2, P.gold); R(c, HX + 1, HY + 6, HW - 2, 1, P.goldD);
       R(c, cx - 2, HY + 3, 4, 4, P.goldD); R(c, cx - 1, HY + 4, 2, 2, L.jewel);
+    } else if (hat === 'kingBand') {
+      // kuninkaan kapea kultainen otsapanta (ei vielä uutta kruunua!)
+      R(c, HX + 1, HY + 4, HW - 2, 1, '#fff098');
+      R(c, HX + 1, HY + 5, HW - 2, 1, '#e8b62c');
+      R(c, HX + 1, HY + 6, HW - 2, 1, '#9a7420');
+      for (let i = 4; i < HW - 4; i += 6) R(c, HX + i, HY + 5, 1, 1, '#fff098');
+      R(c, cx - 2, HY + 3, 4, 4, '#9a7420'); R(c, cx - 2, HY + 3, 4, 1, '#fff098');
+      R(c, cx - 1, HY + 4, 2, 2, '#d92638'); R(c, cx - 1, HY + 4, 1, 1, '#ff9aa4');
+    } else if (hat === 'royalHelm') {
+      // kuninkaallisen vartijan kiiltävä teräskypärä kultareunuksin ja korkealla punaisella töyhdöllä
+      const M = [P.m0, P.m1, P.m2, P.m3, P.m4];
+      // korkea punainen töyhtö (kypärän yläpuolella)
+      const pDir = L.side === 'left' ? 1 : -1;
+      for (let s = 0; s <= 18; s++) {
+        const f = s / 18;
+        const px = Math.round(cx + pDir * (f * 7 + Math.sin(f * 2.4) * 2));
+        const py = Math.round(HY - 10 - Math.sin(f * 2.1) * 14 - (1 - f) * 2);
+        const r = Math.max(2, Math.round(4.4 - f * 2.2));
+        R(c, px - r, py - r + 1, r * 2 + 1, r * 2 - 1, '#b81c2e');
+        R(c, px - r, py - r + 1, r * 2, 2, '#e83848');
+        if (s < 10) R(c, px - r + 1, py - r + 1, Math.max(1, r), 1, '#ff7a84');
+        R(c, px - r + 1, py + r - 2, r * 2 - 1, 2, '#6e0e1c');
+      }
+      // kultainen töyhdön pidike
+      R(c, cx - 2, HY - 10, 4, 4, '#e8b62c'); R(c, cx - 2, HY - 10, 4, 1, '#fff098'); R(c, cx + 1, HY - 10, 1, 4, '#9a7420');
+      // kiiltävä kypärän kupu
+      for (let j = 0; j < 19; j++) {
+        const ins = j < 7 ? Math.max(0, Math.round((7 - j) * 1.45)) : 0;
+        const w = HW + 2 - ins * 2;
+        if (w <= 0) continue;
+        R(c, HX - 1 + ins, HY - 7 + j, w, 1, M[3]);
+        R(c, HX - 1 + ins, HY - 7 + j, 4, 1, M[1]);
+        R(c, HX - 1 + ins + Math.floor(w * 0.58), HY - 7 + j, 4, 1, M[4]);
+        R(c, HX - 1 + ins + w - 2, HY - 7 + j, 2, 1, M[1]);
+      }
+      // pystysuora kultaharjanne ja kultainen otsavanne
+      R(c, cx - 1, HY - 7, 2, 17, '#e8b62c'); R(c, cx - 1, HY - 7, 1, 17, '#fff098');
+      R(c, HX - 2, HY + 9, HW + 4, 3, '#e8b62c'); R(c, HX - 2, HY + 9, HW + 4, 1, '#fff098'); R(c, HX - 2, HY + 11, HW + 4, 1, '#9a7420');
+      // poskisuojat ja leuan reuna (silmät jäävät näkyviin)
+      R(c, HX - 2, HY + 12, 7, 21, M[2]); R(c, HX - 2, HY + 12, 2, 21, M[1]); R(c, HX + 4, HY + 12, 1, 21, '#e8b62c');
+      R(c, HX + HW - 5, HY + 12, 7, 21, M[3]); R(c, HX + HW, HY + 12, 2, 21, M[1]); R(c, HX + HW - 5, HY + 12, 1, 21, '#e8b62c');
+      R(c, HX + 4, HY + 31, HW - 8, 3, M[2]); R(c, HX + 4, HY + 31, HW - 8, 1, '#e8b62c');
     } else if (hat === 'plume') {
       for (let j = 0; j < 10; j++) { const w = 26 + Math.min(j, 2) * 2; R(c, cx - w / 2 - 1, HY - 8 + j, w, 1, C1[1]); R(c, cx - w / 2 - 1, HY - 8 + j, 3, 1, C1[0]); }
       R(c, cx - 15, HY - 1, 30, 2, L.cloth2);
@@ -1259,13 +1499,17 @@
     let col = L.cloth2;
     if (st === 'farmer' || st === 'merchant' || st === 'noble') col = mul(L.cloth, 0.75);
     if (st === 'noble') col = '#2a2228';
+    if (st === 'king') col = '#2c1026';
     const T = sh3(col);
     for (const lx of [FX - 11, FX + 2]) {
-      if (st === 'knight') { R(c, lx, 110, 9, 15, P.m2); R(c, lx, 110, 2, 15, P.m1); R(c, lx + 6, 110, 2, 15, P.m3); R(c, lx, 116, 9, 2, P.m3); }
-      else { R(c, lx, 110, 9, 15, T[1]); R(c, lx, 110, 2, 15, T[0]); }
+      if (st === 'knight' || st === 'royalGuard') {
+        R(c, lx, 110, 9, 15, st === 'royalGuard' ? P.m3 : P.m2);
+        R(c, lx, 110, 2, 15, P.m1); R(c, lx + 6, 110, 2, 15, P.m4);
+        R(c, lx, 116, 9, 2, st === 'royalGuard' ? '#e8b62c' : P.m3);
+      } else { R(c, lx, 110, 9, 15, T[1]); R(c, lx, 110, 2, 15, T[0]); }
       if (st === 'traveler') { R(c, lx - 1, 115, 11, 9, P.leather); R(c, lx - 1, 115, 11, 2, '#8a5a3a'); R(c, lx - 1, 117, 2, 7, P.leatherD); }
-      const shoe = st === 'knight' ? P.m1 : (st === 'noble' ? P.k2 : P.leatherD);
-      R(c, lx - 1, 124, 11, 4, shoe); R(c, lx - 1, 124, 11, 1, mix(shoe, '#ffffff', 0.2));
+      const shoe = (st === 'knight' || st === 'royalGuard') ? P.m1 : ((st === 'noble' || st === 'king') ? P.k2 : P.leatherD);
+      R(c, lx - 1, 124, 11, 4, shoe); R(c, lx - 1, 124, 11, 1, st === 'king' ? '#e8b62c' : mix(shoe, '#ffffff', 0.2));
     }
   }
 
@@ -1278,14 +1522,15 @@
       e = { legs: lc, moods: {} };
       custCache.set(look, e);
     }
-    let m = e.moods[mood];
+    const mkKey = mood + '|' + (look.side || '');
+    let m = e.moods[mkKey];
     if (!m) {
       const [cv, c] = mk(CW, CH);
       drawBody(c, look);
       drawHead(c, look, mood);
       let sk = SKINS[look.skin % SKINS.length];
       if (mood === 'angry') sk = sk.map((s) => mix(s, '#d23a2a', 0.2));
-      m = e.moods[mood] = { cv, lid: sk[1], lidD: sk[0] };
+      m = e.moods[mkKey] = { cv, lid: sk[1], lidD: sk[0] };
     }
     return [e.legs, m];
   }
@@ -1296,7 +1541,7 @@
     const seed = look.seed | 0;
     const [legs, m] = custSprite(look, mood);
     const ox = Math.round(x) - FX, oy = Math.round(y) - FY;
-    const sp = mood === 'happy' ? 3.4 : (mood === 'angry' ? 3.0 : 2.2);
+    const sp = mood === 'happy' ? 3.4 : (mood === 'angry' ? 3.0 : (look.style === 'king' ? 1.6 : 2.2));
     const b = Math.sin(t * sp + (seed % 97)) > 0.1 ? 1 : 0;           // hengitys 1 px
     let sx = 0;
     if (mood === 'angry') { const ph = (t + hash(seed, 93)) % 2.2; if (ph < 0.35) sx = (Math.floor(t * 30) & 1) ? 1 : -1; }
@@ -1969,8 +2214,161 @@
     ctx.imageSmoothingEnabled = old;
   }
 
+  function drawCrownItem(ctx, materialId, x, y, opts) {
+    const scale = opts.scale == null ? 1 : +opts.scale || 1;
+    const heat = clamp(+opts.heat || 0, 0, 1);
+    const quality = opts.quality == null ? 100 : +opts.quality;
+    const damaged = !!opts.damaged;
+    const showGems = opts.gems !== false;
+    const isBad = damaged || quality < 45;
+    const isMaster = !damaged && quality >= 85;
+    const mat = materialId || 'gold';
+    const ik = 'crown|' + mat + '|' + Math.round(heat * 50) + '|' + (isBad ? 'b' : (isMaster ? 'm' : 'n')) + '|' + (showGems ? 1 : 0);
+    let cv = imgCache.get(ik);
+    if (!cv) {
+      const W = 48, H = 36;
+      const [cnv, c] = mk(W, H);
+      const mc = (sh) => metalColor(mat, heat, isBad ? Math.min(sh, 1.08) : sh);
+      const curve = (px) => Math.round(2.4 * (1 - Math.pow((px - 23.5) / 20, 2)));
+      const bandShade = (px) => {
+        const u = (px - 4) / 39;
+        if (u < 0.14) return 0.65;
+        if (u < 0.36) return 1.38;
+        if (u < 0.64) return 1.05;
+        if (u < 0.84) return 0.72;
+        return 0.42;
+      };
+      // sisäpuolen tumma takakaari (3D-syvyys)
+      for (let px = 7; px <= 40; px++) {
+        const by = 17 - Math.round(2.0 * (1 - Math.pow((px - 23.5) / 17, 2)));
+        R(c, px, by, 1, 5, mc(0.26));
+        R(c, px, by, 1, 1, mc(0.45));
+      }
+      // 5 sakaraa kärkihelmineen
+      const spikes = [
+        { x: 6.5, topY: 10, baseW: 4.0, tilt: -0.20, pearl: 1 },
+        { x: 14.5, topY: 7, baseW: 4.6, tilt: -0.07, pearl: 1 },
+        { x: 23.5, topY: 4, baseW: 5.6, tilt: 0.0, pearl: 2 },
+        { x: 32.5, topY: 7, baseW: 4.6, tilt: 0.07, pearl: 1 },
+        { x: 40.5, topY: 10, baseW: 4.0, tilt: 0.20, pearl: 1 },
+      ];
+      // sakaroiden välinen kaareva yläkaulus
+      for (let px = 5; px <= 42; px++) {
+        const cy = curve(px);
+        const sh = bandShade(px);
+        R(c, px, 17 + cy, 1, 3, mc(sh * 0.92));
+        R(c, px, 17 + cy, 1, 1, mc(Math.min(1.5, sh + 0.3)));
+      }
+      spikes.forEach((sp, si) => {
+        const baseY = 20 + curve(sp.x);
+        const span = Math.max(1, baseY - sp.topY);
+        for (let py = sp.topY; py <= baseY; py++) {
+          const f = (py - sp.topY) / span;
+          let hw = 0.9 + sp.baseW * Math.pow(f, 0.82);
+          if (si === 2 && f > 0.22 && f < 0.44) hw += 0.9 * Math.sin(((f - 0.22) / 0.22) * Math.PI);
+          const sx = sp.x + sp.tilt * (baseY - py);
+          const x0 = Math.round(sx - hw), x1 = Math.round(sx + hw);
+          for (let px = x0; px <= x1; px++) {
+            const rel = (px - x0) / Math.max(1, x1 - x0);
+            let sh = rel < 0.22 ? 1.45 : (rel < 0.52 ? 1.16 : (rel < 0.82 ? 0.82 : 0.45));
+            if (si === 2 && Math.abs(px - sx) < 0.8 && f > 0.15) sh = 1.48;
+            if (si >= 3) sh *= 0.88;
+            R(c, px, py, 1, 1, mc(sh));
+          }
+        }
+        // kärkihelmi
+        const tx = Math.round(sp.x + sp.tilt * (baseY - sp.topY));
+        const ty = sp.topY - 1;
+        if (sp.pearl === 2) {
+          R(c, tx - 1, ty - 2, 3, 4, mc(1.18));
+          R(c, tx - 2, ty - 1, 5, 2, mc(1.12));
+          R(c, tx - 1, ty - 2, 2, 2, mc(1.5));
+          R(c, tx + 1, ty, 1, 2, mc(0.5));
+          if (!isBad) R(c, tx - 1, ty - 2, 1, 1, '#fffbe8');
+        } else {
+          R(c, tx - 1, ty - 1, 3, 3, mc(1.1));
+          R(c, tx - 1, ty - 1, 2, 1, mc(1.48));
+          R(c, tx + 1, ty + 1, 1, 1, mc(0.48));
+          if (!isBad && si < 3) R(c, tx - 1, ty - 1, 1, 1, '#fffbe8');
+        }
+      });
+      // kaareva kruunukehä ylä- ja alareunuksineen
+      for (let px = 4; px <= 43; px++) {
+        const cy = curve(px);
+        const sh = bandShade(px);
+        const edge = (px === 4 || px === 43);
+        // yläreunus helminauhana
+        R(c, px, 19 + cy, 1, 2, edge ? mc(0.35) : mc(Math.min(1.5, sh + 0.3)));
+        R(c, px, 21 + cy, 1, 1, mc(sh * 0.55));
+        if (!edge && (px % 3 === 0)) R(c, px, 19 + cy, 1, 1, mc(1.5));
+        // kehän pääpinta
+        R(c, px, 22 + cy, 1, 8, edge ? mc(0.32) : mc(sh));
+        if (!edge) {
+          R(c, px, 22 + cy, 1, 1, mc(Math.min(1.5, sh + 0.16)));
+          R(c, px, 29 + cy, 1, 1, mc(sh * 0.68));
+        }
+        // alareunus
+        R(c, px, 30 + cy, 1, 2, edge ? mc(0.28) : mc(Math.min(1.5, sh + 0.22)));
+        R(c, px, 32 + cy, 1, 1, mc(0.28));
+      }
+      // vauriot / kolhut huonolla laadulla
+      if (isBad) {
+        R(c, 18, 20, 2, 2, mc(0.2)); R(c, 30, 30, 3, 1, mc(0.2));
+        R(c, 10, 28, 2, 1, mc(0.25)); R(c, 36, 21, 2, 2, mc(0.22));
+      }
+      // jalokivet (keskellä iso punainen rubiini, sivuilla siniset safiirit ja vihreät smaragdit)
+      if (showGems) {
+        const dim = (col) => (isBad ? mix(col, '#3a3234', 0.45) : col);
+        const drawGem = (gx, gy, gw, gh, dark, mid, hi, spec, cracked) => {
+          // kultainen istutuskehys ja kynnet
+          R(c, gx - 1, gy - 1, gw + 2, gh + 2, mc(0.45));
+          R(c, gx - 1, gy - 1, 2, 1, mc(1.45)); R(c, gx + gw - 1, gy - 1, 2, 1, mc(1.3));
+          R(c, gx - 1, gy + gh, 2, 1, mc(1.1)); R(c, gx + gw - 1, gy + gh, 2, 1, mc(0.8));
+          // fasetoitu jalokivi
+          R(c, gx, gy, gw, gh, dim(dark));
+          if (gw > 2 && gh > 2) R(c, gx + 1, gy + 1, gw - 2, gh - 2, dim(mid));
+          else R(c, gx, gy, gw - 1, gh - 1, dim(mid));
+          R(c, gx, gy, Math.max(1, Math.floor(gw * 0.5)), Math.max(1, Math.floor(gh * 0.45)), dim(hi));
+          if (!cracked) R(c, gx + (gw >= 5 ? 1 : 0), gy + (gh >= 6 ? 1 : 0), 1, 1, isBad ? dim(spec) : spec);
+          if (cracked) {
+            R(c, gx + 1, gy, 1, 2, '#1a1214');
+            R(c, gx + 2, gy + 2, 1, 2, '#1a1214');
+          }
+        };
+        // keskimmäinen suuri rubiini
+        drawGem(21, 24, 6, 6, '#8a1020', '#d92638', '#ff6b7a', '#ffe0e4', false);
+        // kaksi sinistä safiiria (huonolla laadulla oikea safiiri vinossa ja halki)
+        drawGem(12, 24, 4, 5, '#123080', '#2255cc', '#66aaff', '#d8eeff', false);
+        drawGem(32 + (isBad ? 1 : 0), 24 + (isBad ? 1 : 0), 4, 5, '#123080', '#2255cc', '#66aaff', '#d8eeff', isBad);
+        // kaksi vihreää smaragdia
+        drawGem(6, 23, 3, 4, '#0e4f28', '#1f8f4a', '#6ee095', '#d8ffe6', false);
+        drawGem(39, 23, 3, 4, '#0e4f28', '#1f8f4a', '#6ee095', '#d8ffe6', isBad);
+      }
+      // mestariteoksen kirkkaat valkoiset kiiltotähdet jalokivissä
+      if (isMaster) {
+        const star = (sx, sy) => {
+          R(c, sx - 1, sy, 3, 1, '#fff8d8'); R(c, sx, sy - 1, 1, 3, '#fff8d8');
+          R(c, sx, sy, 1, 1, '#ffffff');
+        };
+        if (showGems) {
+          star(22, 25);
+          star(13, 25);
+          star(33, 25);
+        }
+        star(23, 2);
+        star(14, 19);
+      }
+      cv = cachePut(imgCache, ik, cnv);
+    }
+    blitScaled(ctx, cv, x, y, scale);
+  }
+
   function drawItem(ctx, itemId, materialId, x, y, opts = {}) {
     opts = opts || {};
+    if (itemId === 'crown') {
+      drawCrownItem(ctx, materialId, x, y, opts);
+      return;
+    }
     const scale = opts.scale == null ? 1 : +opts.scale || 1;
     const heat = clamp(+opts.heat || 0, 0, 1);
     const quality = opts.quality == null ? 100 : +opts.quality;
@@ -1991,11 +2389,14 @@
     blitScaled(ctx, cv, x, y, scale);
   }
   // mitat scale 1:llä (leveys, korkeus)
+  const CROWN_SIZE = [48, 36];
+  CROWN_SIZE.w = 48; CROWN_SIZE.h = 36;
   const ITEM_SIZE = {
     nails: [24, 26], horseshoe: [30, 30], axe: [30, 36], sword: [66, 15],
     shovel: [24, 36], sickle: [30, 32], key: [36, 16], dagger: [40, 11], spear: [46, 13],
     mace: [28, 34], candle: [22, 38], hinge: [42, 18], helmet: [36, 30], mail: [40, 36],
     spurs: [36, 20], ring: [22, 24], waraxe: [40, 38], knightsword: [76, 17], tourneyhelm: [38, 38],
+    crown: CROWN_SIZE,
   };
 
   // harkot: (x,y) = pinon alareunan keskikohta
@@ -2253,6 +2654,27 @@
   ICONS.pouch = { o: true, pal: { t: P.ochre, l: P.leather, L: '#8a5a3a', D: P.leatherD, g: P.gold }, rows: [
     '.........', '..t...t..', '...tlt...', '...lLl...', '..lLlll..', '.lLllglD.', '.llllllD.', '..lDDDD..', '.........'] };
   ICONS.starEmpty = { o: true, outline: '#857670', pal: { y: '#3b3134', Y: '#4f4442', d: '#2b2426' }, rows: ICONS.star.rows };
+  // laajennus 4: kuninkaan kruunu ja jalokivi
+  ICONS.crown = { o: true, pal: { Y: '#fff098', y: P.gold, d: P.goldD, r: '#e03040' }, rows: [
+    '.........',
+    '....Y....',
+    '.Y..y..Y.',
+    '.yYyyYyy.',
+    '.yyyyyyd.',
+    '.yyryydd.',
+    '.ydddddd.',
+    '.........',
+    '.........'] };
+  ICONS.gem = { o: true, pal: { W: '#ffffff', R: '#ff7080', r: '#d92638', d: '#7a1020' }, rows: [
+    '.........',
+    '..RRRRR..',
+    '.RWRrrrd.',
+    '.RRrrrrd.',
+    '..rrrrd..',
+    '...rrd...',
+    '....d....',
+    '.........',
+    '.........'] };
   const iconCache = {};
   function iconCanvas(name) {
     if (iconCache[name]) return iconCache[name];

@@ -18,6 +18,7 @@ window.S = window.S || {};
   S.scenes = S.scenes || {};
   S.scene = null;
   S.tickers = S.tickers || [];
+  S.devOpen = false;
   S.LINE_H = 10;
   S.CHAR_W = 6;
   S.FONT_H = 7;
@@ -859,7 +860,7 @@ window.S = window.S || {};
     S.input.y = Math.floor((e.clientY - r.top) * S.H / r.height);
   }
 
-  const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace']);
+  const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace', 'F9', 'Backquote']);
 
   function bindInput() {
     const cv = S.cv;
@@ -896,6 +897,22 @@ window.S = window.S || {};
       if (PREVENT_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
       unlockAudio(false);
+      if (e.code === 'F9' || e.code === 'Backquote') {
+        e.preventDefault();
+        S.devOpen = !S.devOpen;
+        ui.activeId = null;
+        clearFrameInput();
+        return;
+      }
+      if (S.devOpen) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          S.devOpen = false;
+          ui.activeId = null;
+          clearFrameInput();
+        }
+        return;
+      }
       inp.keys.add(e.code);
       keysPressed.add(e.code);
       if (e.code === 'KeyM' && S.audio && S.audio.toggleMute) {
@@ -964,6 +981,171 @@ window.S = window.S || {};
     lines.slice(0, 4).forEach((l, i) => S.text(l, S.W / 2, 180 + i * S.LINE_H, { color: '#e8d8c0', align: 'center' }));
   }
 
+  // ---------------------------------------------------------------------------
+  // Dev Mode -paneeli (F9 / Backquote)
+  // ---------------------------------------------------------------------------
+  function ensureDevState() {
+    if (!S.state || typeof S.state !== 'object') S.state = S.newState();
+    const st = S.state;
+    if (!st.upgrades || typeof st.upgrades !== 'object') st.upgrades = {};
+    if (typeof st.day !== 'number' || !isFinite(st.day)) st.day = 1;
+    if (typeof st.money !== 'number' || !isFinite(st.money)) st.money = 0;
+    if (typeof st.rep !== 'number' || !isFinite(st.rep)) st.rep = 0;
+    return st;
+  }
+
+  function drawDevPanel(ctx) {
+    const st = ensureDevState();
+    const px = 50, py = 25, pw = 540, ph = 310;
+    S.panel(px, py, pw, ph, 'stone');
+
+    // Otsikko
+    S.text('DEV MODE', px + 14, py + 13, { color: '#f0c050' });
+    if (S.scene) {
+      S.text('Näkymä: ' + S.scene, px + pw - 14, py + 13, { color: '#b8a898', align: 'right' });
+    }
+    S.rect(px + 12, py + 25, pw - 24, 1, '#5c5650');
+
+    // 1. Päivä
+    const yDay = py + 32;
+    S.text('Päivä:', px + 14, yDay + 4, { color: '#d8c8b0' });
+    S.text(String(st.day), px + 54, yDay + 4, { color: '#fff4d8' });
+    if (S.button('dev_day_m1', px + 130, yDay, 28, 16, '-1', { small: true })) {
+      st.day = Math.max(1, Math.round(st.day) - 1);
+    }
+    if (S.button('dev_day_p1', px + 162, yDay, 28, 16, '+1', { small: true })) {
+      st.day = Math.round(st.day) + 1;
+    }
+    if (S.button('dev_day_9', px + 194, yDay, 40, 16, 'Pv 9', { small: true })) {
+      st.day = 9;
+    }
+    if (S.button('dev_day_10', px + 238, yDay, 116, 16, 'Pv 10 (Kuningas)', { small: true })) {
+      st.day = 10;
+      st.clock = 480;
+      st.kingChallenge = null;
+      S.floatText('Päivä 10 (Kuningas) asetettu', S.W / 2, py + 24, '#f0c050');
+    }
+    if (S.button('dev_start_day', px + 358, yDay, 114, 16, 'Käynnistä päivä', { small: true, active: true })) {
+      st.clock = 480;
+      st.today = { earned: 0, served: 0, repStart: Number(st.rep) || 0, log: [], spent: 0, visitors: 0, recipes: 0 };
+      S.devOpen = false;
+      ui.activeId = null;
+      clearFrameInput();
+      if (S.scenes && S.scenes.shop) S.setScene('shop', { start: true });
+      return;
+    }
+    if (st.kingChallenge) {
+      S.text(String(st.kingChallenge), px + pw - 14, yDay + 4, { color: '#c8b89a', align: 'right' });
+    }
+
+    // 2. Rahat
+    const yMon = py + 53;
+    S.text('Rahat:', px + 14, yMon + 4, { color: '#d8c8b0' });
+    S.text(S.fmtMoney(st.money), px + 54, yMon + 4, { color: '#f4d060' });
+    if (S.button('dev_mon_m100', px + 130, yMon, 42, 16, '-100', { small: true })) {
+      st.money = Math.max(0, Math.round(st.money - 100));
+    }
+    if (S.button('dev_mon_p100', px + 176, yMon, 42, 16, '+100', { small: true })) {
+      st.money = Math.round(st.money + 100);
+    }
+    if (S.button('dev_mon_p1000', px + 222, yMon, 48, 16, '+1000', { small: true })) {
+      st.money = Math.round(st.money + 1000);
+    }
+    if (S.button('dev_mon_0', px + 274, yMon, 42, 16, '0 mk', { small: true })) {
+      st.money = 0;
+    }
+
+    // 3. Maine
+    const yRep = py + 74;
+    S.text('Maine:', px + 14, yRep + 4, { color: '#d8c8b0' });
+    S.text(Math.round(st.rep) + ' / 100', px + 54, yRep + 4, { color: '#9be36a' });
+    if (S.button('dev_rep_m10', px + 130, yRep, 36, 16, '-10', { small: true })) {
+      st.rep = S.clamp(Math.round(st.rep - 10), 0, 100);
+    }
+    if (S.button('dev_rep_p10', px + 170, yRep, 36, 16, '+10', { small: true })) {
+      st.rep = S.clamp(Math.round(st.rep + 10), 0, 100);
+    }
+    if (S.button('dev_rep_max', px + 210, yRep, 38, 16, 'Max', { small: true })) {
+      st.rep = 100;
+    }
+
+    S.rect(px + 12, py + 96, pw - 24, 1, '#5c5650');
+
+    // 4. Päivitykset (2 saraketta)
+    const yUpHdr = py + 102;
+    S.text('Päivitykset:', px + 14, yUpHdr + 4, { color: '#f0c050' });
+    const ups = (S.data && S.data.UPGRADES) ? S.data.UPGRADES : null;
+    const upKeys = ups ? Object.keys(ups) : [];
+    if (S.button('dev_up_all0', px + pw - 166, yUpHdr, 72, 16, 'Kaikki 0', { small: true, enabled: upKeys.length > 0 })) {
+      for (let i = 0; i < upKeys.length; i++) st.upgrades[upKeys[i]] = 0;
+    }
+    if (S.button('dev_up_allmax', px + pw - 90, yUpHdr, 76, 16, 'Kaikki MAX', { small: true, enabled: upKeys.length > 0 })) {
+      for (let i = 0; i < upKeys.length; i++) {
+        const k = upKeys[i];
+        const u = ups[k];
+        const maxLv = (u && Array.isArray(u.levels) && u.levels.length > 0) ? u.levels.length - 1 : 3;
+        st.upgrades[k] = maxLv;
+      }
+    }
+
+    const half = Math.ceil(upKeys.length / 2);
+    const yUpStart = py + 125;
+    for (let i = 0; i < upKeys.length; i++) {
+      const k = upKeys[i];
+      const u = ups[k];
+      const col = i < half ? 0 : 1;
+      const row = i < half ? i : i - half;
+      const cx = px + 14 + col * 262;
+      const ry = yUpStart + row * 23;
+      const maxLv = (u && Array.isArray(u.levels) && u.levels.length > 0) ? u.levels.length - 1 : 3;
+      const lv = S.clamp(Math.round(Number(st.upgrades[k]) || 0), 0, maxLv);
+      const name = (u && u.name) ? u.name : k;
+      S.text(name, cx, ry + 4, { color: '#e8dcc8' });
+      if (S.button('dev_up_m_' + k, cx + 150, ry, 22, 16, '-', { small: true, enabled: lv > 0 })) {
+        st.upgrades[k] = Math.max(0, lv - 1);
+      }
+      const lvCol = lv >= maxLv ? '#f0c050' : lv > 0 ? '#9be36a' : '#a89c90';
+      S.text(lv + '/' + maxLv, cx + 193, ry + 4, { color: lvCol, align: 'center' });
+      if (S.button('dev_up_p_' + k, cx + 214, ry, 22, 16, '+', { small: true, enabled: lv < maxLv })) {
+        st.upgrades[k] = Math.min(maxLv, lv + 1);
+      }
+    }
+
+    // 5. Alarivi
+    S.rect(px + 12, py + 252, pw - 24, 1, '#5c5650');
+    const yBot = py + 265;
+    if (S.button('dev_learn_all', px + 14, yBot, 142, 24, 'Opi kaikki reseptit')) {
+      let added = 0;
+      if (S.data && typeof S.data.learn === 'function') {
+        if (S.data.ITEMS) {
+          for (const id of Object.keys(S.data.ITEMS)) {
+            if (S.data.learn(id)) added++;
+          }
+        }
+        if (S.data.MATERIALS) {
+          for (const id of Object.keys(S.data.MATERIALS)) {
+            if (S.data.learn(id)) added++;
+          }
+        }
+      }
+      S.floatText(added > 0 ? ('Opittu ' + added + ' reseptiä!') : 'Kaikki reseptit jo opittu', S.W / 2, yBot - 6, '#9be36a');
+    }
+    if (S.button('dev_reset_king', px + 164, yBot, 122, 24, 'Nollaa kuningas')) {
+      st.kingChallenge = null;
+      st.royalTitle = null;
+      S.floatText('Kuningas nollattu', S.W / 2, yBot - 6, '#f0c050');
+    }
+    if (S.button('dev_save', px + 294, yBot, 108, 24, 'Tallenna')) {
+      const ok = S.save && S.save.write ? S.save.write() : false;
+      S.floatText(ok ? 'Tallennettu!' : 'Tallennus epäonnistui', S.W / 2, yBot - 6, ok ? '#9be36a' : '#ff8070');
+    }
+    if (S.button('dev_close', px + 410, yBot, 116, 24, 'Sulje (F9)')) {
+      S.devOpen = false;
+      ui.activeId = null;
+      clearFrameInput();
+    }
+  }
+
   let lastNow = 0;
   let running = false;
 
@@ -985,45 +1167,87 @@ window.S = window.S || {};
       ctx.globalCompositeOperation = 'source-over';
       ctx.imageSmoothingEnabled = false;
 
-      for (let i = 0; i < S.tickers.length; i++) {
-        try { S.tickers[i](dt); } catch (e) { report('ticker', e); }
-      }
+      if (!S.devOpen) {
+        for (let i = 0; i < S.tickers.length; i++) {
+          try { S.tickers[i](dt); } catch (e) { report('ticker', e); }
+        }
 
-      let sc = current();
-      if (sc && sc.update) {
-        try { sc.update(dt); } catch (e) { report(S.scene + '.update', e); }
-      }
-      try { S.fx.update(dt); } catch (e) { report('fx.update', e); }
+        let sc = current();
+        if (sc && sc.update) {
+          try { sc.update(dt); } catch (e) { report(S.scene + '.update', e); }
+        }
+        try { S.fx.update(dt); } catch (e) { report('fx.update', e); }
 
-      // tärinä
-      if (shakeAmt > 0.05) {
-        shakeX = Math.round(S.rand(-shakeAmt, shakeAmt));
-        shakeY = Math.round(S.rand(-shakeAmt, shakeAmt));
-        shakeAmt *= Math.exp(-dt * 9);
-        shakeAmt = Math.max(0, shakeAmt - dt * 2);
+        // tärinä
+        if (shakeAmt > 0.05) {
+          shakeX = Math.round(S.rand(-shakeAmt, shakeAmt));
+          shakeY = Math.round(S.rand(-shakeAmt, shakeAmt));
+          shakeAmt *= Math.exp(-dt * 9);
+          shakeAmt = Math.max(0, shakeAmt - dt * 2);
+        } else {
+          shakeAmt = 0; shakeX = 0; shakeY = 0;
+        }
       } else {
-        shakeAmt = 0; shakeX = 0; shakeY = 0;
+        for (let i = floats.length - 1; i >= 0; i--) {
+          floats[i].t += dt;
+          if (floats[i].t >= floats[i].life) floats.splice(i, 1);
+        }
       }
 
       ctx.fillStyle = '#0c0807';
       ctx.fillRect(0, 0, S.W, S.H);
 
-      sc = current();
+      const sc = current();
       if (sc) {
         ctx.save();
         ctx.translate(shakeX, shakeY);
         if (sc.draw) {
+          let savedInput = null;
+          let savedKeys = null;
+          if (S.devOpen) {
+            const inp = S.input;
+            savedInput = {
+              x: inp.x, y: inp.y,
+              down: inp.down, pressed: inp.pressed, released: inp.released,
+              rdown: inp.rdown, rpressed: inp.rpressed, rreleased: inp.rreleased,
+              wheel: inp.wheel,
+              keys: inp.keys,
+            };
+            savedKeys = new Set(keysPressed);
+            inp.x = -999; inp.y = -999;
+            inp.down = false; inp.pressed = false; inp.released = false;
+            inp.rdown = false; inp.rpressed = false; inp.rreleased = false;
+            inp.wheel = 0;
+            inp.keys = new Set();
+            keysPressed.clear();
+          }
           try { sc.draw(ctx); } catch (e) { report(S.scene + '.draw', e); }
+          finally {
+            if (savedInput) {
+              Object.assign(S.input, savedInput);
+              for (const k of savedKeys) keysPressed.add(k);
+            }
+          }
         }
         ctx.setTransform(1, 0, 0, 1, shakeX, shakeY);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
-        try { S.fx.draw(ctx); drawFloats(ctx); } catch (e) { report('fx.draw', e); }
+        try {
+          S.fx.draw(ctx);
+          if (!S.devOpen) drawFloats(ctx);
+        } catch (e) { report('fx.draw', e); }
         ctx.restore();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
       } else {
         drawFatal(ctx);
+      }
+
+      if (S.devOpen) {
+        ctx.fillStyle = 'rgba(0,0,0,0.68)';
+        ctx.fillRect(0, 0, S.W, S.H);
+        try { drawDevPanel(ctx); } catch (e) { report('devPanel', e); }
+        try { drawFloats(ctx); } catch (e) { report('fx.draw', e); }
       }
       drawErrorOverlay(ctx);
 

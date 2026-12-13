@@ -738,13 +738,88 @@
       bp.connect(g); g.connect(v.out);
       nperc(v, v.out, t, 'highpass', 3500 * p, 0.7, 0.07, 0.02, 0.22);
     },
+    fanfare(v, t, p) {                            // 4-sävelinen keskiaikainen torvifanfaari (D4-A4-A4-D5)
+      const notes = [[0, 62, 0.14, 0.32], [0.16, 69, 0.14, 0.34], [0.32, 69, 0.10, 0.3], [0.44, 74, 0.65, 0.38]];
+      for (let i = 0; i < notes.length; i++) {
+        const t0 = t + notes[i][0], f = mtof(notes[i][1]) * p, gate = notes[i][2], pk = notes[i][3];
+        const last = i === notes.length - 1;
+        const g = gain(v, 0);
+        g.connect(v.out);
+        const end = envASR(g.gain, t0, pk, 0.022, 0.12, 0.8, gate, last ? 0.26 : 0.06);
+        const lp = filt(v, 'lowpass', Math.min(f * 5.2, 5500), 1.4);
+        lp.frequency.setValueAtTime(Math.min(f * 1.6, 2200), t0);
+        lp.frequency.linearRampToValueAtTime(Math.min(f * 5.2, 5500), t0 + 0.045);
+        lp.frequency.setTargetAtTime(Math.min(f * 3.0, 3400), t0 + 0.05, 0.18);
+        lp.connect(g);
+        const s1 = osc(v, 'sawtooth', f, t0, end); s1.detune.value = -5;
+        const s2 = osc(v, W.p25, f, t0, end); s2.detune.value = 5;
+        mix(v, s1, 0.55, lp);
+        mix(v, s2, 0.45, lp);
+        mix(v, osc(v, 'triangle', f / 2, t0, end), 0.25, lp);
+      }
+      // komea kaiku viimeiselle huippusävelelle
+      const et = t + 0.64, ef = mtof(74) * p;
+      const eg = gain(v, 0);
+      eg.connect(v.out);
+      const eEnd = envASR(eg.gain, et, 0.14, 0.04, 0.2, 0.6, 0.45, 0.35);
+      const elp = filt(v, 'lowpass', Math.min(ef * 2.4, 2600), 0.7);
+      elp.connect(eg);
+      mix(v, osc(v, 'sawtooth', ef, et, eEnd), 0.5, elp);
+      mix(v, osc(v, 'triangle', ef, et, eEnd), 0.5, elp);
+    },
+    gemSet(v, t, p) {                             // kirkas kristallimainen kilahdus + harmoninen kimalle
+      p *= rnd(0.985, 1.015);
+      const out = v.out;
+      partials(v, out, t, 1760 * p, [1, 2.0, 3.01, 4.02, 5.4],
+        [0.24, 0.15, 0.1, 0.06, 0.03], [0.42, 0.3, 0.2, 0.13, 0.08], 1);
+      operc(v, out, t, 'triangle', 1760 * p, 0, 0, 0.16, 0.001, 0.14);
+      nperc(v, out, t, 'highpass', 5500, 0.8, 0.14, 0.0005, 0.004);
+      const spark = [2637, 3520, 4186];
+      for (let i = 0; i < spark.length; i++) {
+        operc(v, out, t + 0.03 + i * 0.038, 'sine', spark[i] * p, 0, 0, 0.11 - i * 0.02, 0.0015, 0.16);
+      }
+    },
+    gemCrack(v, t, p) {                           // terävä lasimainen/kristallinen räsähdys + särö
+      p *= rnd(0.96, 1.04);
+      const out = v.out;
+      nperc(v, out, t, 'highpass', 3600, 0.8, 0.68, 0.0005, 0.014);
+      for (let i = 0; i < 6; i++) {
+        nperc(v, out, t + 0.012 + rnd(0, 0.11), 'bandpass', rnd(4200, 8800), 2.2, rnd(0.14, 0.34), 0.0005, rnd(0.003, 0.007));
+      }
+      const hp = filt(v, 'highpass', 700, 0.7);
+      hp.connect(out);
+      operc(v, hp, t, 'sawtooth', 2600 * p, 420 * p, 0.085, 0.24, 0.001, 0.045);
+      partials(v, out, t, 1520 * p, [1, 1.13, 2.41, 3.87],
+        [0.16, 0.14, 0.09, 0.06], [0.14, 0.12, 0.08, 0.05], 1);
+    },
+    crownFail(v, t, p) {                          // matala, vakava laskeva vaskikadenssi (D3-C3-Bb2-A2)
+      const notes = [[0, 50, 0.28, 0.34], [0.32, 48, 0.28, 0.34], [0.64, 46, 0.30, 0.34], [0.98, 45, 0.82, 0.38]];
+      for (let i = 0; i < notes.length; i++) {
+        const t0 = t + notes[i][0], f = mtof(notes[i][1]) * p, gate = notes[i][2], pk = notes[i][3];
+        const last = i === notes.length - 1;
+        const g = gain(v, 0);
+        g.connect(v.out);
+        const end = envASR(g.gain, t0, pk, 0.035, 0.18, 0.76, gate, last ? 0.32 : 0.07);
+        const lp = filt(v, 'lowpass', Math.min(f * 3.4, 1400), 1.1);
+        lp.frequency.setValueAtTime(Math.min(f * 1.4, 700), t0);
+        lp.frequency.linearRampToValueAtTime(Math.min(f * 3.4, 1400), t0 + 0.06);
+        lp.frequency.setTargetAtTime(Math.min(f * 1.6, 800), t0 + 0.08, 0.25);
+        lp.connect(g);
+        const s1 = osc(v, 'sawtooth', f, t0, end); s1.detune.value = -6;
+        const s2 = osc(v, 'sawtooth', f, t0, end); s2.detune.value = 6;
+        mix(v, s1, 0.45, lp);
+        mix(v, s2, 0.45, lp);
+        mix(v, osc(v, 'triangle', f / 2, t0, end), 0.4, lp);
+      }
+    },
   };
 
   // uudelleenlaukaisun minimiväli samalle efektille (s)
   const GAP = { click: 0.035, hammer: 0.045, hammerPerfect: 0.045, hammerMiss: 0.045, clang: 0.05,
     sizzle: 0.1, whoosh: 0.06, pickup: 0.03, coin: 0.05, error: 0.08, upgrade: 0.12, angry: 0.3,
     happy: 0.3, bell: 0.25, dayEnd: 0.8, crack: 0.1, bellows: 0.12, grind: 0.1, door: 0.3,
-    scroll: 0.08, buy: 0.1, rivet: 0.04, engrave: 0.06, weld: 0.1, flux: 0.1 };
+    scroll: 0.08, buy: 0.1, rivet: 0.04, engrave: 0.06, weld: 0.1, flux: 0.1,
+    fanfare: 0.5, gemSet: 0.04, gemCrack: 0.08, crownFail: 0.6 };
 
   // ---------------------------------------------------------------------------
   // Loopit: builder(v, t) rakentaa jatkuvat lähteet v.out:iin ja palauttaa tason
@@ -1191,8 +1266,10 @@
   function autoChoice() {
     const sc = S.scene;
     if (sc === 'title') return 'title';
+    if (sc === 'kingEnd') return 'king';
     if (sc === 'shop') {
       const c = S.shop && S.shop.current;
+      if (c && c.king) return 'king';
       return c && c.merchant ? 'merchant' : 'shop';
     }
     if (sc === 'forge') return 'forge';
