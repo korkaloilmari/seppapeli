@@ -61,7 +61,7 @@ window.S = window.S || {};
     const key = where + '|' + msg;
     if (!loggedErrors.has(key)) {
       loggedErrors.add(key);
-      console.error('[Sepän paja] ' + where + ':', err);
+      console.error('[Tao & Tingi] ' + where + ':', err);
     }
     lastError = { msg: where + ': ' + msg, at: S.time.t };
   }
@@ -1226,7 +1226,7 @@ window.S = window.S || {};
   // ---------------------------------------------------------------------------
   const TUT_STEPS = {
     shop_welcome: {
-      title: 'Tervetuloa Sepän pajaan!',
+      title: 'Tervetuloa Tao & Tingi -peliin!',
       hl: { x: 400, y: 38, w: 228, h: 184 },
       lines: 'Asiakas tilaa esineen tiskin takana. Tilauskortissa näet esineen ja toiveet, yläpalkissa asiakkaan kärsivällisyyden. Jos kestää liian kauan, asiakas hermostuu ja lähtee vihaisena (maine laskee)! Klikkaa "Otan työn" aloittaaksesi.',
     },

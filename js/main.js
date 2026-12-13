@@ -19,7 +19,7 @@
       S.setScene('title');
     } else {
       S.fatal('Aloitusnäkymä puuttuu: js/shop.js ei latautunut tai siinä on virhe.');
-      console.error('[Sepän paja] S.scenes.title puuttuu.');
+      console.error('[Tao & Tingi] S.scenes.title puuttuu.');
     }
     S.start();
   }

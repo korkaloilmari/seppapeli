@@ -2064,17 +2064,17 @@
 
       // Selkeä, tyylikäs taottu otsikko (scale 3)
       const tx = S.W / 2, ty = 48;
-      S.text('SEPÄN PAJA', tx + 2, ty + 3, { scale: 3, align: 'center', color: '#0d0502', shadow: false });
-      S.text('SEPÄN PAJA', tx - 1, ty, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
-      S.text('SEPÄN PAJA', tx + 1, ty, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
-      S.text('SEPÄN PAJA', tx, ty - 1, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
-      S.text('SEPÄN PAJA', tx, ty + 1, { scale: 3, align: 'center', color: '#8a3c12', shadow: false });
-      S.text('SEPÄN PAJA', tx, ty, { scale: 3, align: 'center', color: '#ffd166', shadow: false });
+      S.text('TAO & TINGI', tx + 2, ty + 3, { scale: 3, align: 'center', color: '#0d0502', shadow: false });
+      S.text('TAO & TINGI', tx - 1, ty, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
+      S.text('TAO & TINGI', tx + 1, ty, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
+      S.text('TAO & TINGI', tx, ty - 1, { scale: 3, align: 'center', color: '#1b0b04', shadow: false });
+      S.text('TAO & TINGI', tx, ty + 1, { scale: 3, align: 'center', color: '#8a3c12', shadow: false });
+      S.text('TAO & TINGI', tx, ty, { scale: 3, align: 'center', color: '#ffd166', shadow: false });
       ctx.save();
       ctx.beginPath();
-      ctx.rect(tx - 110, ty, 220, 7);
+      ctx.rect(tx - 130, ty, 260, 7);
       ctx.clip();
-      S.text('SEPÄN PAJA', tx, ty, { scale: 3, align: 'center', color: '#ffefc2', shadow: false });
+      S.text('TAO & TINGI', tx, ty, { scale: 3, align: 'center', color: '#ffefc2', shadow: false });
       ctx.restore();
 
       // Alaotsikko ja hillitty miekkaerotin
