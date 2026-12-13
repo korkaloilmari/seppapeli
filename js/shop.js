@@ -1117,35 +1117,49 @@
   function isMerchantScheduledDay(day) {
     return day === 3 || day === 5 || day === 7 || day === 9;
   }
-  // 2-3 tuntematonta 'merchant'-reseptiä (+ ehkä yksi 'shop'-resepti alennuksella)
+  // Satunnainen valikoima (3-4 tuntematonta reseptiä) ja satunnaiset alennukset
   function merchantOffers(allowLockedOnly) {
     const rep = (S.state && S.state.rep) || 0;
-    const unknown = recipeList().filter((r) => !knows(r.id));
+    const unknown = recipeList().filter((r) => !knows(r.id) && r.source !== 'king');
     const merch = unknown.filter((r) => r.source === 'merchant');
-    const mk = (r, discount) => Object.assign({}, r, {
-      cost: discount ? Math.max(1, Math.round(r.price * (1 - MERCHANT_DISCOUNT))) : r.price, discount, bought: false,
-    });
-    // 1) maineella ostettavat kauppiaan reseptit (enintään 2)
-    const offers = shuffled(merch.filter((r) => r.minRep <= rep)).slice(0, 2).map((r) => mk(r, false));
-    // 2) alennettu kauppaan kuuluva resepti, vain jos maine riittää
-    const shopBuy = unknown.filter((r) => r.source === 'shop' && r.minRep <= rep);
-    if (shopBuy.length && (offers.length < 2 || Math.random() < 0.6)) offers.push(mk(S.pick(shopBuy), true));
+    const shopAll = unknown.filter((r) => r.source === 'shop');
+    const mk = (r, pct) => {
+      const d = pct > 0 ? pct : 0;
+      return Object.assign({}, r, {
+        cost: d ? Math.max(1, Math.round(r.price * (1 - d / 100))) : r.price,
+        discount: d > 0,
+        discountPct: d,
+        bought: false,
+      });
+    };
+    const count = S.randi(3, MERCHANT_MAX);
+    const offers = [];
+    const used = new Set();
+    const take = (r, pct) => {
+      if (!r || used.has(r.id) || offers.length >= count) return;
+      used.add(r.id);
+      offers.push(mk(r, pct));
+    };
+    // 1) ostettavat reseptit (sekä merchant että shop) satunnaisessa järjestyksessä ja satunnaisilla alennuksilla
+    const buyPool = shuffled(merch.filter((r) => r.minRep <= rep).concat(shopAll.filter((r) => r.minRep <= rep)));
+    const wantBuy = Math.min(buyPool.length, S.randi(2, count));
+    for (let i = 0; i < wantBuy; i++) {
+      const r = buyPool[i];
+      const pct = r.source === 'shop'
+        ? S.pick([15, 20, 25, 30, 35, 40, 45])
+        : (Math.random() < 0.45 ? S.pick([10, 15, 20, 25, 30, 35]) : 0);
+      take(r, pct);
+    }
     // ei mitään ostettavaa -> kauppias ei tule, ellei allowLockedOnly (päivät 3/5/7/9)
     if (!offers.length && !allowLockedOnly) return [];
-    // 3) lukitut houkuttimet: 1-2 kpl (tai enintään 3 jos allowLockedOnly eikä ostettavia ole)
-    const maxLocked = !offers.length ? 3 : (offers.length >= 2 ? 1 : 2);
-    const locked = merch.filter((r) => r.minRep > rep);
-    const near = shuffled(locked.filter((r) => r.minRep <= rep + 15));
-    const far = locked.filter((r) => r.minRep > rep + 15).sort((a, b) => a.minRep - b.minRep);
-    let nl = 0;
-    for (const r of near) { if (nl >= maxLocked || offers.length >= MERCHANT_MAX) break; offers.push(mk(r, false)); nl++; }
-    // kaukaisia (halvin maine ensin) jos tarjouksia on muuten alle kaksi
-    for (const r of far) {
-      if (offers.length >= 2 || nl >= maxLocked || offers.length >= MERCHANT_MAX) break;
-      offers.push(mk(r, false));
-      nl++;
+    // 2) täydennä satunnaisilla lukituilla houkuttimilla (mieluiten merchant, myös satunnainen alennus joskus)
+    const locked = shuffled(merch.filter((r) => r.minRep > rep)).concat(shuffled(shopAll.filter((r) => r.minRep > rep)));
+    for (const r of locked) {
+      if (offers.length >= count) break;
+      const pct = Math.random() < 0.3 ? S.pick([10, 15, 20, 25]) : 0;
+      take(r, pct);
     }
-    return offers.slice(0, MERCHANT_MAX);
+    return shuffled(offers).slice(0, MERCHANT_MAX);
   }
   // arvonta kerran päivässä, päivän alussa ennen ensimmäistä asiakasta
   function rollMerchant() {
@@ -3281,7 +3295,7 @@
       drawRecipeThumb(ctx, of, x + 10, ry + 5, 44, 44);
       const tx = x + 60;
       S.text(clipText(of.name, w - 70), tx, ry + 4, { color: known ? COL.muted : COL.gold });
-      S.text(clipText(of.discount ? 'Alennus -25 %' : recipeTag(of), w - 70), tx, ry + 15, { color: of.discount ? COL.green : COL.muted });
+      S.text(clipText(of.discount ? ('Alennus -' + (of.discountPct || 25) + ' %') : recipeTag(of), w - 70), tx, ry + 15, { color: of.discount ? COL.green : COL.muted });
       if (known) {
         S.text(of.bought ? 'Ostettu' : 'Osattu', tx, ry + 34, { color: COL.green });
         continue;
