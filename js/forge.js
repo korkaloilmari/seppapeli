@@ -1229,12 +1229,12 @@
     if (m <= 0) return { ok: false, reason: 'Ei metallia' };
     const av = uv('anvil');
     if (tool === 'flat') {
-      if (m < 2) return { ok: false, reason: 'Ohut, ei levitettävää' };
+      if (m < 2) return { ok: false, breaks: true, reason: 'Ohut - lyönti murtaa palan!' };
       const n = Math.min(m - 1, av >= 1.3 ? 3 : 2);
       const nb = DIRS.map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => inb(a, b) && G[b][a] <= m - 2);
       nb.sort((p, q) => ((T[p[1]][p[0]] ? 0 : 10) + G[p[1]][p[0]]) - ((T[q[1]][q[0]] ? 0 : 10) + G[q[1]][q[0]]));
       const moves = nb.slice(0, n).map(([a, b]) => [x, y, a, b]);
-      if (!moves.length) return { ok: false, reason: 'Ei tilaa levitä' };
+      if (!moves.length) return { ok: false, breaks: true, reason: 'Ei tilaa - lyönti murtaa palan!' };
       return { ok: true, moves, removes: [], hole: false };
     }
     if (tool === 'peen') {
@@ -1316,11 +1316,40 @@
       } else { this.hover = null; this.preview = null; }
       if (key('Enter') || key('NumpadEnter')) this.finish();
     },
+    pruneIsolated(px, py) {
+      const L = this.L;
+      let dropped = 0;
+      for (let iy = 0; iy < F.GH; iy++) for (let ix = 0; ix < F.GW; ix++) {
+        if (F.grid[iy][ix] > 0 && !touchesMetalAfter(F.grid, ix, iy, ix, iy)) {
+          F.cutMass = (F.cutMass || 0) + F.grid[iy][ix];
+          F.grid[iy][ix] = 0;
+          dropped++;
+          const dxp = L.gx + (ix + 0.5) * L.cs, dyp = L.gy + (iy + 0.5) * L.cs;
+          burst(dxp, dyp, 6, { colors: [metalColFor(F.matId, F.h, 0.9)], speed: 55, life: 0.4 });
+        }
+      }
+      if (dropped) floatT('Irrallinen pala irtosi', px, py - 22, '#ff9a4a');
+      return dropped;
+    },
     strike(x, y) {
       const pl = planStrike(this.tool, x, y, this.dir);
       const L = this.L;
       const px = L.gx + (x + 0.5) * L.cs, py = L.gy + (y + 0.5) * L.cs;
-      if (!pl.ok) { sfx('error', { vol: 0.5 }); floatT(pl.reason, px, py - 8, '#ffb0a0'); return; }
+      if (!pl.ok) {
+        // Tasavasaralla turha lyönti palaan jota ei voi tasoittaa murtaa palan rikki
+        if (this.tool === 'flat' && pl.breaks && F.grid[y][x] > 0) {
+          F.cutMass = (F.cutMass || 0) + F.grid[y][x];
+          F.grid[y][x] = 0;
+          this.strikes++;
+          sfx('crack'); shake(3);
+          burst(px, py, 12, { colors: [metalColFor(F.matId, F.h, 0.9), '#ffd860'], speed: 85, life: 0.45 });
+          floatT('Pala murtui!', px, py - 8, '#ff5a4a');
+          this.pruneIsolated(px, py);
+          this.stats = evalShape();
+          return;
+        }
+        sfx('error', { vol: 0.5 }); floatT(pl.reason, px, py - 8, '#ffb0a0'); return;
+      }
       const m = F.mat, lo = m.heat.lo, tough = m.props.toughness;
       if (F.h < lo - 0.08) {
         sfx('clang'); shake(1);
@@ -1341,19 +1370,7 @@
         burst(px, py, 6, { colors: [metalColFor(F.matId, F.h, 0.9)], speed: 60, life: 0.4 });
       }
       // Poista automaattisesti yksin (ilman 8-suuntaisia naapureita) jääneet palat
-      if (this.tool === 'peen' || this.tool === 'horn' || this.tool === 'cut') {
-        let dropped = 0;
-        for (let iy = 0; iy < F.GH; iy++) for (let ix = 0; ix < F.GW; ix++) {
-          if (F.grid[iy][ix] > 0 && !touchesMetalAfter(F.grid, ix, iy, ix, iy)) {
-            F.cutMass = (F.cutMass || 0) + F.grid[iy][ix];
-            F.grid[iy][ix] = 0;
-            dropped++;
-            const dxp = L.gx + (ix + 0.5) * L.cs, dyp = L.gy + (iy + 0.5) * L.cs;
-            burst(dxp, dyp, 6, { colors: [metalColFor(F.matId, F.h, 0.9)], speed: 55, life: 0.4 });
-          }
-        }
-        if (dropped) floatT('Irrallinen pala irtosi', px, py - 22, '#ff9a4a');
-      }
+      this.pruneIsolated(px, py);
       if (F.h < lo) { F.crack += 0.025 * (1.25 - tough); crackCheck(px, py); }
       const av = uv('anvil');
       F.h = Math.max(0, F.h - (this.tool === 'horn' ? 0.008 : 0.004) / av);
