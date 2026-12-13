@@ -1312,6 +1312,20 @@
         F.cutMass = (F.cutMass || 0) + 1;
         burst(px, py, 6, { colors: [metalColFor(F.matId, F.h, 0.9)], speed: 60, life: 0.4 });
       }
+      // Poista automaattisesti yksin (ilman 8-suuntaisia naapureita) jääneet palat
+      if (this.tool === 'peen' || this.tool === 'horn' || this.tool === 'cut') {
+        let dropped = 0;
+        for (let iy = 0; iy < F.GH; iy++) for (let ix = 0; ix < F.GW; ix++) {
+          if (F.grid[iy][ix] > 0 && !touchesMetalAfter(F.grid, ix, iy, ix, iy)) {
+            F.cutMass = (F.cutMass || 0) + F.grid[iy][ix];
+            F.grid[iy][ix] = 0;
+            dropped++;
+            const dxp = L.gx + (ix + 0.5) * L.cs, dyp = L.gy + (iy + 0.5) * L.cs;
+            burst(dxp, dyp, 6, { colors: [metalColFor(F.matId, F.h, 0.9)], speed: 55, life: 0.4 });
+          }
+        }
+        if (dropped) floatT('Irrallinen pala irtosi', px, py - 22, '#ff9a4a');
+      }
       if (F.h < lo) { F.crack += 0.025 * (1.25 - tough); crackCheck(px, py); }
       const av = uv('anvil');
       F.h = Math.max(0, F.h - (this.tool === 'horn' ? 0.008 : 0.004) / av);
