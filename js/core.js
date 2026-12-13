@@ -945,14 +945,17 @@ window.S = window.S || {};
   function resize() {
     const cv = S.cv;
     if (!cv) return;
-    const dpr = window.devicePixelRatio || 1;
-    // tilaa kotelolle (reunat) ja ohjeriville
-    const availW = Math.max(1, window.innerWidth - 48);
-    const availH = Math.max(1, window.innerHeight - 84);
-    const k = Math.max(1, Math.floor(Math.min(availW * dpr / S.W, availH * dpr / S.H)));
-    cv.style.width = (S.W * k / dpr) + 'px';
-    cv.style.height = (S.H * k / dpr) + 'px';
-    S.pixelScale = k;
+    const help = document.getElementById('help');
+    const helpH = help ? Math.ceil(help.getBoundingClientRect().height) + 12 : 26;
+    // täytä saatavilla oleva selainikkuna 16:9-kuvasuhteella (pieni reuna kotelolle ja ohjeriville)
+    const availW = Math.max(160, window.innerWidth - 32);
+    const availH = Math.max(90, window.innerHeight - 32 - helpH);
+    const scale = Math.min(availW / S.W, availH / S.H);
+    const w = Math.max(1, Math.floor(S.W * scale));
+    const h = Math.max(1, Math.floor(S.H * scale));
+    cv.style.width = w + 'px';
+    cv.style.height = h + 'px';
+    S.pixelScale = scale;
   }
 
   // ---------------------------------------------------------------------------
