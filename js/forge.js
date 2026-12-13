@@ -1899,6 +1899,9 @@
       F.lock = 0.3;
       floatT('Kuumenna ensin', 330, 124, '#ffd27a');
     }
+    if (F.mode === 'phase' && F.ph && F.ph.key && S.tut && S.tut.trigger) {
+      S.tut.trigger('forge_' + F.ph.key);
+    }
   }
   function nextPhase() {
     const i = F.phaseIdx + 1;

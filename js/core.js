@@ -757,6 +757,7 @@ window.S = window.S || {};
     upgrades: { hammer: 0, bellows: 0, anvil: 0, quench: 0, grind: 0 },
     stats: { served: 0, earned: 0, best: 0, angry: 0 },
     today: { earned: 0, served: 0, repStart: 0, log: [] },
+    tut: { done: false, seen: {} },
   });
   S.state = S.newState();
 
@@ -773,6 +774,8 @@ window.S = window.S || {};
       }
     }
     if (!Array.isArray(base.today.log)) base.today.log = [];
+    if (!base.tut || typeof base.tut !== 'object') base.tut = { done: false, seen: {} };
+    if (!base.tut.seen || typeof base.tut.seen !== 'object') base.tut.seen = {};
     return base;
   }
 
@@ -884,6 +887,8 @@ window.S = window.S || {};
     }
     S.prevScene = S.scene;
     S.scene = name;
+    tutCur = null;
+    tutLock = 0;
     clearFrameInput();
     ui.activeId = null;
     if (next.enter) {
@@ -963,6 +968,14 @@ window.S = window.S || {};
           S.devOpen = false;
           ui.activeId = null;
           clearFrameInput();
+        }
+        return;
+      }
+      if (S.tut.isOpen()) {
+        if (tutLock <= 0 && (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape')) {
+          e.preventDefault();
+          if (S.audio && S.audio.sfx) S.audio.sfx('click');
+          S.tut.close();
         }
         return;
       }
@@ -1208,6 +1221,217 @@ window.S = window.S || {};
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Päivän 1 keskeyttävä tutoriaali (S.tut)
+  // ---------------------------------------------------------------------------
+  const TUT_STEPS = {
+    shop_welcome: {
+      title: 'Tervetuloa Sepän pajaan!',
+      hl: { x: 400, y: 38, w: 228, h: 184 },
+      lines: 'Asiakas tilaa esineen tiskin takana. Tilauskortissa näet esineen ja toiveet, yläpalkissa asiakkaan kärsivällisyyden. Klikkaa "Otan työn" aloittaaksesi takomisen!',
+    },
+    forge_material: {
+      title: '1. Materiaalin valinta',
+      hl: { x: 52, y: 40, w: 412, h: 260 },
+      lines: 'Valitse metalli ja harkkojen määrä (suositus näkyy vihreänä). Liian vähän harkkoja tekee hauraan esineen, liikaa tekee siitä raskaan.',
+    },
+    forge_heat: {
+      title: '2. Ahjo ja kuumennus',
+      hl: { x: 6, y: 40, w: 42, h: 260 },
+      lines: 'Pumppaa palkeita pitämällä hiirtä tai Välilyöntiä pohjassa (päästä välillä irti!). Pidä lämpö valkoisten merkkien välissä. Kapea vihreä alue tuo 100 pistettä! Älä ylitä punaista palamisrajaa äläkä anna lämmön karata ikkunasta.',
+    },
+    forge_hammer: {
+      title: '3. Vasarointi',
+      hl: { x: 52, y: 40, w: 412, h: 260 },
+      lines: 'Klikkaa kohdetta (tai paina Välilyöntiä hiiri kohteen päällä) juuri kun kutistuva rengas osuu sisäympyrään. Jos metalli jäähtyy liikaa, paina R palataksesi ahjoon!',
+    },
+    forge_shape: {
+      title: '4. Muotoilu',
+      hl: { x: 470, y: 40, w: 162, h: 135 },
+      lines: 'Siirrä metalli vaalean pohjakuvion päälle. 1 Tasavasara on ainoa työkalu paksujen kohtien (pisteiden) tasoitukseen. 2 Pena siirtää ohuita paloja (käännä suuntaa rullalla, oikealla napilla tai Q/E). Leikkuri poistaa ylimääräisen.',
+    },
+    forge_quench: {
+      title: '5. Karkaisu',
+      hl: { x: 6, y: 40, w: 42, h: 260 },
+      lines: 'Odota että metallin lämpö laskee sinisen merkin kohdalle. Upota pitämällä hiirtä tai Välilyöntiä pohjassa, ja päästä irti kun aika osuu vihreälle alueelle!',
+    },
+    forge_grind: {
+      title: '6. Hionta',
+      hl: { x: 52, y: 40, w: 412, h: 260 },
+      lines: 'Vedä terää hiomakiven yli hiiri pohjassa tasaisella vauhdilla koko terän pituudelta.',
+    },
+    shop_haggle: {
+      title: 'Tinkiminen',
+      hl: { x: 382, y: 200, w: 246, h: 146 },
+      lines: 'Asiakas tarjoaa hinnan työn laadun mukaan. Voit hyväksyä hinnan tai pyytää enemmän (+15% / +35%). Liian ahne pyyntö suututtaa asiakkaan ja laskee mainetta!',
+    },
+    dayEnd_first: {
+      title: 'Päivä 1 päättyi!',
+      hl: null,
+      lines: 'Hienoa työtä! Päivän lopussa voit päivittää Työkaluja, ostaa Reseptejä ja tehdä Tallennuksia. Parillisina päivinä (2, 4, 6, 8, 10) saapuu erikoishahmo haasteineen, ja parittomina (3, 5, 7, 9) vierailee kauppias!',
+    },
+  };
+
+  const TUT_PREF_KEY = 'seppa_tut_pref_v1';
+  let tutEnabled = true;
+  try {
+    const tp = window.localStorage.getItem(TUT_PREF_KEY);
+    if (tp === '0' || tp === 'false') tutEnabled = false;
+  } catch (e) { /* ei tallennusta */ }
+
+  let tutCur = null;
+  let tutLock = 0;
+
+  S.tut = {
+    isEnabled() {
+      return !!tutEnabled;
+    },
+    setEnabled(on) {
+      tutEnabled = !!on;
+      try { window.localStorage.setItem(TUT_PREF_KEY, tutEnabled ? '1' : '0'); } catch (e) { /* */ }
+      if (!tutEnabled && tutCur) {
+        tutCur = null;
+        tutLock = 0;
+      }
+      return tutEnabled;
+    },
+    isOpen() {
+      return !!(tutCur && TUT_STEPS[tutCur]);
+    },
+    trigger(id) {
+      if (!tutEnabled) return false;
+      if (!S.state || S.state.day !== 1 || S.devOpen) return false;
+      if (!TUT_STEPS[id]) return false;
+      if (!S.state.tut || typeof S.state.tut !== 'object') S.state.tut = { done: false, seen: {} };
+      if (!S.state.tut.seen || typeof S.state.tut.seen !== 'object') S.state.tut.seen = {};
+      if (S.state.tut.done || S.state.tut.seen[id] || tutCur) return false;
+      tutCur = id;
+      tutLock = 0.35;
+      S.state.tut.seen[id] = true;
+      ui.activeId = null;
+      clearFrameInput();
+      return true;
+    },
+    close() {
+      if (!tutCur) return;
+      tutCur = null;
+      tutLock = 0;
+      ui.activeId = null;
+      clearFrameInput();
+    },
+    skip() {
+      if (S.state) {
+        if (!S.state.tut || typeof S.state.tut !== 'object') S.state.tut = { done: false, seen: {} };
+        S.state.tut.done = true;
+      }
+      tutCur = null;
+      tutLock = 0;
+      ui.activeId = null;
+      clearFrameInput();
+    },
+    reset() {
+      tutCur = null;
+      tutLock = 0;
+      if (S.state) S.state.tut = { done: false, seen: {} };
+    },
+  };
+
+  function drawTutorial(ctx) {
+    const step = tutCur ? TUT_STEPS[tutCur] : null;
+    if (!step) return;
+    const hl = step.hl;
+
+    // Kevyt himmennys (korostusalue jää kirkkaaksi)
+    ctx.fillStyle = 'rgba(0,0,0,0.52)';
+    if (hl) {
+      const hx = Math.max(0, Math.round(hl.x));
+      const hy = Math.max(0, Math.round(hl.y));
+      const hw = Math.min(S.W - hx, Math.round(hl.w));
+      const hh = Math.min(S.H - hy, Math.round(hl.h));
+      if (hy > 0) ctx.fillRect(0, 0, S.W, hy);
+      if (hy + hh < S.H) ctx.fillRect(0, hy + hh, S.W, S.H - (hy + hh));
+      if (hx > 0) ctx.fillRect(0, hy, hx, hh);
+      if (hx + hw < S.W) ctx.fillRect(hx + hw, hy, S.W - (hx + hw), hh);
+
+      // Sykkivä kultainen korostuskehys
+      const pulse = 0.5 + 0.5 * Math.sin(S.time.t * 6);
+      const col = pulse > 0.5 ? '#ffe070' : '#f0b838';
+      // Tumma ulkoreuna
+      S.rect(hx - 3, hy - 3, hw + 6, 1, 'rgba(0,0,0,0.65)');
+      S.rect(hx - 3, hy + hh + 2, hw + 6, 1, 'rgba(0,0,0,0.65)');
+      S.rect(hx - 3, hy - 2, 1, hh + 4, 'rgba(0,0,0,0.65)');
+      S.rect(hx + hw + 2, hy - 2, 1, hh + 4, 'rgba(0,0,0,0.65)');
+      // 2px kultainen kehys
+      S.rect(hx - 2, hy - 2, hw + 4, 2, col);
+      S.rect(hx - 2, hy + hh, hw + 4, 2, col);
+      S.rect(hx - 2, hy, 2, hh, col);
+      S.rect(hx + hw, hy, 2, hh, col);
+      // Kirkas sykkivä hehku kulmissa
+      const ga = ctx.globalAlpha;
+      ctx.globalAlpha = 0.45 + 0.55 * pulse;
+      S.rect(hx - 2, hy - 2, 8, 2, '#fff8d0');
+      S.rect(hx - 2, hy - 2, 2, 8, '#fff8d0');
+      S.rect(hx + hw - 6, hy - 2, 8, 2, '#fff8d0');
+      S.rect(hx + hw, hy - 2, 2, 8, '#fff8d0');
+      S.rect(hx - 2, hy + hh, 8, 2, '#fff8d0');
+      S.rect(hx - 2, hy + hh - 6, 2, 8, '#fff8d0');
+      S.rect(hx + hw - 6, hy + hh, 8, 2, '#fff8d0');
+      S.rect(hx + hw, hy + hh - 6, 2, 8, '#fff8d0');
+      ctx.globalAlpha = ga;
+    } else {
+      ctx.fillRect(0, 0, S.W, S.H);
+    }
+
+    // Tutoriaaliboksin mitat ja sijoitus
+    const bw = 344;
+    const innerW = bw - 28;
+    const titleScale = S.textWidth(step.title, 2) <= innerW ? 2 : 1;
+    const titleH = S.FONT_H * titleScale;
+    const wrapped = S.wrap(step.lines, innerW, 1);
+    const lineStep = 11;
+    const textTop = 14 + titleH + 12;
+    const bh = Math.max(134, textTop + wrapped.length * lineStep + 14 + 22 + 12);
+
+    let bx = Math.round((S.W - bw) / 2);
+    let by = Math.round((S.H - bh) / 2);
+    if (hl) {
+      if (hl.x >= 320 && hl.x - bw - 16 >= 12) {
+        bx = Math.max(16, Math.min(bx, hl.x - bw - 16));
+      } else if (hl.x + hl.w <= 200 && hl.x + hl.w + 16 + bw <= S.W - 12) {
+        bx = Math.min(S.W - bw - 16, Math.max(bx, hl.x + hl.w + 16));
+      }
+    }
+
+    S.panel(bx, by, bw, bh, 'stone');
+
+    // Otsikko kultaisena
+    S.text(step.title, bx + Math.round(bw / 2), by + 14, {
+      color: '#f0c050', align: 'center', scale: titleScale,
+    });
+    S.rect(bx + 14, by + 14 + titleH + 5, innerW, 1, '#6d6254');
+
+    // Rivitetty teksti
+    for (let i = 0; i < wrapped.length; i++) {
+      S.text(wrapped[i], bx + 14, by + textTop + i * lineStep, { color: '#f4e9d8' });
+    }
+
+    // Napit
+    const ready = tutLock <= 0;
+    const btnY = by + bh - 34;
+    const btnW = 142;
+    const btnGap = 16;
+    const btn1X = bx + Math.round((bw - (btnW * 2 + btnGap)) / 2);
+    const btn2X = btn1X + btnW + btnGap;
+    if (S.button('tut_next', btn1X, btnY, btnW, 22, 'Jatka (Enter)', { enabled: ready, active: ready })) {
+      S.tut.close();
+      return;
+    }
+    if (S.button('tut_skip', btn2X, btnY, btnW, 22, 'Ohita tutoriaali', { enabled: ready })) {
+      S.tut.skip();
+      return;
+    }
+  }
+
   let lastNow = 0;
   let running = false;
 
@@ -1229,7 +1453,10 @@ window.S = window.S || {};
       ctx.globalCompositeOperation = 'source-over';
       ctx.imageSmoothingEnabled = false;
 
-      if (!S.devOpen) {
+      const tutOpen = S.tut.isOpen() && !S.devOpen;
+      const overlayOpen = S.devOpen || tutOpen;
+
+      if (!overlayOpen) {
         for (let i = 0; i < S.tickers.length; i++) {
           try { S.tickers[i](dt); } catch (e) { report('ticker', e); }
         }
@@ -1249,11 +1476,13 @@ window.S = window.S || {};
         } else {
           shakeAmt = 0; shakeX = 0; shakeY = 0;
         }
-      } else {
+      } else if (S.devOpen) {
         for (let i = floats.length - 1; i >= 0; i--) {
           floats[i].t += dt;
           if (floats[i].t >= floats[i].life) floats.splice(i, 1);
         }
+      } else if (tutOpen) {
+        if (tutLock > 0) tutLock = Math.max(0, tutLock - dt);
       }
 
       ctx.fillStyle = '#0c0807';
@@ -1266,7 +1495,7 @@ window.S = window.S || {};
         if (sc.draw) {
           let savedInput = null;
           let savedKeys = null;
-          if (S.devOpen) {
+          if (S.devOpen || S.tut.isOpen()) {
             const inp = S.input;
             savedInput = {
               x: inp.x, y: inp.y,
@@ -1310,6 +1539,8 @@ window.S = window.S || {};
         ctx.fillRect(0, 0, S.W, S.H);
         try { drawDevPanel(ctx); } catch (e) { report('devPanel', e); }
         try { drawFloats(ctx); } catch (e) { report('fx.draw', e); }
+      } else if (S.tut.isOpen()) {
+        try { drawTutorial(ctx); } catch (e) { report('tutorial', e); }
       }
       drawErrorOverlay(ctx);
 

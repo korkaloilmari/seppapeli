@@ -189,6 +189,11 @@
     st.royalTitle = st.royalTitle || null;
     // laajennus 5: päivien 2/4/6/8 erikoishahmot
     st.specialsDone = (st.specialsDone && typeof st.specialsDone === 'object') ? st.specialsDone : {};
+    // Päivän 1 tutoriaali (vanhat tallennukset ohitetaan)
+    if (!st.tut || typeof st.tut !== 'object') {
+      st.tut = { done: (st.day || 1) > 1 || !!(st.stats && st.stats.served > 0), seen: {} };
+    }
+    if (!st.tut.seen || typeof st.tut.seen !== 'object') st.tut.seen = {};
   }
 
   // ------------------------------------------------------------------
@@ -815,6 +820,7 @@
     if (!h) return;
     sh.phase = 'haggle';
     say(fmt(L('haggle.offer', ['Maksan tästä {price}.']), orderVars(sh.order, { price: money(h.offer) })));
+    if (S.tut && S.tut.trigger) S.tut.trigger('shop_haggle');
   }
 
   function doAsk(p) {
@@ -1704,7 +1710,7 @@
     if (!cfg.open) return;
     const live = ((S.time && S.time.frame) || 0) !== cfg.openF;   // avausframella ei syötettä
     dim(0.6);
-    const w = 320, h = 164, x = (S.W - w) / 2, y = 98;
+    const w = 320, h = 188, x = (S.W - w) / 2, y = 86;
     S.panel(x, y, w, h, 'stone');
     S.text('Asetukset', S.W / 2, y + 12, { align: 'center', scale: 2, color: COL.gold });
     S.rect(x + 20, y + 34, w - 40, 1, 'rgba(0,0,0,0.45)');
@@ -1715,6 +1721,10 @@
     const m = isMuted();
     if (checkbox('Mykistä kaikki', x + 20, y + 104, m, live)) setMuted(!m);
     S.text('(M)', x + w - 20, y + 107, { align: 'right', color: COL.dim });
+    const tutOn = S.tut && S.tut.isEnabled ? S.tut.isEnabled() : true;
+    if (checkbox('Näytä tutoriaali', x + 20, y + 128, tutOn, live)) {
+      if (S.tut && S.tut.setEnabled) S.tut.setEnabled(!tutOn);
+    }
 
     if (S.button('set_close', S.W / 2 - 60, y + h - 34, 120, 22, 'Sulje (Esc)', { hotkey: 'Escape' }) && live) {
       closeSettings();
@@ -1924,6 +1934,7 @@
     safe(() => S.save.clear());
     S.state = S.newState();
     ensureState();
+    S.state.tut = { done: false, seen: {} };
     S.state.today.repStart = S.state.rep;
     hudMoney = null;
     resetShop();
@@ -2166,6 +2177,7 @@
             } else {
               sh.phase = 'order';
               say(orderSpeech(sh.order));
+              if ((st.day || 1) === 1 && S.tut && S.tut.trigger) S.tut.trigger('shop_welcome');
             }
           }
           break;
@@ -2906,6 +2918,7 @@
         sfx('dayEnd');
         resetShop();
         safeSave();
+        if (!p.back && st.day === 1 && S.tut && S.tut.trigger) S.tut.trigger('dayEnd_first');
       } else {
         de.t = 10;
         de.celebrated = true;
