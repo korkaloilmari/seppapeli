@@ -920,7 +920,7 @@
   // ------------------------------------------------------------------
   // Kiertelevä kauppias (päivän ensimmäinen vierailija satunnaisina päivinä)
   // ------------------------------------------------------------------
-  const MERCHANT_FROM_DAY = 3, MERCHANT_CHANCE = 0.35, MERCHANT_DISCOUNT = 0.25, MERCHANT_MAX = 4;
+  const MERCHANT_FROM_DAY = 2, MERCHANT_CHANCE = 0.75, MERCHANT_DISCOUNT = 0.25, MERCHANT_MAX = 4;
   const MERCHANT_CLOCK = 0.15;   // pelikello etenee vierailun aikana vain murto-osalla
   const MERCHANT_NAMES = ['Ambrosius', 'Kaspar', 'Benedikt', 'Lauri Kulkuri', 'Jaakko Matkamies', 'Hannu Laukku', 'Fredrik'];
   const MERCHANT_TYPE = {
@@ -970,7 +970,8 @@
     m.checked = st.day;
     if (st.day < MERCHANT_FROM_DAY || m.day === st.day || m.day === st.day - 1) return;
     if ((st.today.visitors || 0) > 0 || st.clock >= CLOSE_NEW) return;
-    if (Math.random() >= MERCHANT_CHANCE) return;
+    const overdue = m.day > 0 ? (st.day - m.day >= 3) : (st.day >= MERCHANT_FROM_DAY + 1);
+    if (!overdue && Math.random() >= MERCHANT_CHANCE) return;
     if (!merchantOffers().length) return;
     m.due = st.day;
   }
