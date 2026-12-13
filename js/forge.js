@@ -539,6 +539,11 @@
     if (h >= m.heat.lo - 0.08) return { t: 'Hieman kylmä', s: 'VIILEÄ', c: '#ffd27a' };
     return { t: 'Liian kylmä', s: 'KYLMÄ', c: '#8ab4ff' };
   }
+  function heatSweet(m) {
+    const mid = (m.heat.lo + m.heat.hi) * 0.5;
+    const half = Math.max(0.011, (m.heat.hi - m.heat.lo) * 0.10);
+    return { lo: mid - half, hi: mid + half };
+  }
   function drawGauge(opts) {
     opts = opts || {};
     const G = GAUGE, m = F.mat;
@@ -551,6 +556,15 @@
     const y1 = gy(m.heat.hi), y0 = gy(m.heat.lo);
     S.rect(G.sx - 5, y1, 3, 1, '#ffffff'); S.rect(G.sx - 5, y0, 3, 1, '#ffffff'); S.rect(G.sx - 5, y1, 1, y0 - y1, '#ffffff');
     S.rect(G.sx + G.sw + 2, y1, 3, 1, '#ffffff'); S.rect(G.sx + G.sw + 2, y0, 3, 1, '#ffffff'); S.rect(G.sx + G.sw + 4, y1, 1, y0 - y1, '#ffffff');
+    // pieni vihreä huippualue takomisikkunan sisällä (ahjovaihe, 100 pisteen tavoite)
+    if (opts.sweet) {
+      const sw = heatSweet(m);
+      const sa = gy(sw.hi), sb = gy(sw.lo);
+      const sh = Math.max(2, sb - sa);
+      S.rect(G.sx, sa, G.sw, sh, 'rgba(95,240,120,0.48)');
+      S.rect(G.sx - 3, sa, G.sw + 6, 1, '#5ff078');
+      S.rect(G.sx - 3, sa + sh - 1, G.sw + 6, 1, '#5ff078');
+    }
     // palamisraja
     S.rect(G.sx - 3, gy(m.burn), G.sw + 6, 1, '#ff3a2a');
     // sammutuslämpö
@@ -638,7 +652,7 @@
       }
     },
     draw(mode, ph) {
-      drawGauge({ coal: true, quench: F.ph && F.ph.key === 'quench', mark: phaseMark() });
+      drawGauge({ coal: true, quench: F.ph && F.ph.key === 'quench', sweet: mode === 'heat', mark: phaseMark() });
       // Tausta (drawWorkshopBG 'forge', opts glow/bellows) piirtää ahjon, hiilet ja palkeet.
       const FC = stn('forge'), C = FC.coals, B = FC.bellows;
       const cx = C.x + C.w / 2, base = C.y + 5;
@@ -667,9 +681,10 @@
         S.bar(480, 122, 142, 8, ph.soak, ph.soak >= 1 ? '#9fe07a' : '#ffb347');
         txt(pct(ph.soak), 622, 112, { align: 'right', color: '#e8dcc8' });
         label('Ikkunassa ' + ph.tIn.toFixed(1) + ' s', 138, '#9a8a70');
-        if (ph.tBurn > 0) label('Palanut ' + ph.tBurn.toFixed(1) + ' s', 150, '#ff6a5a');
-        const tip = ph.soak >= 1 ? 'Valmis alasimelle!' : F.h < F.mat.heat.lo ? 'Pumppaa palkeita.' : F.h > F.mat.heat.hi ? 'Anna jäähtyä hieman.' : 'Pidä lämpö tasaisena.';
-        S.wrap(tip, 142).forEach((l, i) => txt(l, 480, 170 + i * 10, { color: '#e8dcc8' }));
+        label('Vihreällä ' + (ph.tSweet || 0).toFixed(1) + ' s', 149, '#7fe07a');
+        if (ph.tBurn > 0) label('Palanut ' + ph.tBurn.toFixed(1) + ' s', 160, '#ff6a5a');
+        const tip = ph.soak >= 1 ? 'Valmis alasimelle!' : F.h < F.mat.heat.lo ? 'Pumppaa palkeita.' : F.h > F.mat.heat.hi ? 'Anna jäähtyä hieman.' : 'Pidä vihreällä alueella.';
+        S.wrap(tip, 142).forEach((l, i) => txt(l, 480, 174 + i * 10, { color: '#e8dcc8' }));
         txt('Hiilet hiipuvat,', 480, 200, { color: '#8a7a60' });
         txt('metalli seuraa viiveellä.', 480, 210, { color: '#8a7a60' });
         if (btn('f_out', 480, 270, 142, 22, 'Alasimelle (Enter)', { enabled: ph.soak >= 1 })) ph.finish();
@@ -888,21 +903,23 @@
   // =====================================================================
   PH.heat = {
     key: 'heat', label: 'Ahjo', station: 'forge',
-    help: ['Pumppaa palkeita: hiilet kuumenevat heti, metalli seuraa viiveellä. Pidä metalli valkoisten merkkien välissä kunnes läpikuumennus on täynnä. Punainen viiva = palaa!',
+    help: ['Pumppaa palkeita: pidä metalli valkoisten merkkien välissä (pieni vihreä alue = 100 pistettä) kunnes läpikuumennus on täynnä. Punainen viiva = palaa!',
       'Välilyönti tai hiiri pohjassa: palkeet (päästä välillä irti) | Enter: alasimelle | Esc: luovu'],
     enter() {
       this.soak = 0;
       this.need = (F.repair ? 3.5 : 4.5) + F.units * 1.1;
-      this.tIn = 0; this.tOver = 0; this.tUnder = 0; this.tBurn = 0;
+      this.tIn = 0; this.tSweet = 0; this.tOver = 0; this.tUnder = 0; this.tBurn = 0;
       this.reached = false; this.full = false;
       Forge.reset();
       loop('fire', true);
     },
     update(dt) {
       Forge.update(dt);
-      const m = F.mat, h = F.h;
-      if (h >= m.heat.lo && h <= m.heat.hi) { this.tIn += dt; this.reached = true; this.soak += dt / this.need; }
-      else if (h > m.heat.hi) {
+      const m = F.mat, h = F.h, sw = heatSweet(m);
+      if (h >= m.heat.lo && h <= m.heat.hi) {
+        this.tIn += dt; this.reached = true; this.soak += dt / this.need;
+        if (h >= sw.lo && h <= sw.hi) this.tSweet += dt;
+      } else if (h > m.heat.hi) {
         if (h > m.burn) this.tBurn += dt; else this.tOver += dt;
         this.soak += (dt / this.need) * 0.6;
       } else if (this.reached) this.tUnder += dt;
@@ -917,8 +934,9 @@
     finish() {
       if (F.mode !== 'phase') return;
       const ratio = this.tIn / (this.tIn + 0.6 * this.tOver + 0.4 * this.tUnder + 0.0001);
-      const score = 35 + 65 * ratio - Math.min(45, this.tBurn * 25);
-      const notes = ['Ikkunassa ' + this.tIn.toFixed(1) + ' s'];
+      const sweetFrac = this.tIn > 0 ? clamp(this.tSweet / this.tIn, 0, 1) : 0;
+      const score = 35 + 51 * ratio + 14 * sweetFrac - Math.min(45, this.tBurn * 25);
+      const notes = ['Vihreällä ' + this.tSweet.toFixed(1) + ' / ' + this.tIn.toFixed(1) + ' s'];
       if (this.tOver > 0.5) notes.push('Liian kuuma ' + this.tOver.toFixed(1) + ' s');
       if (this.tUnder > 0.5) notes.push('Jäähtyi välillä ' + this.tUnder.toFixed(1) + ' s');
       sfx('whoosh');
