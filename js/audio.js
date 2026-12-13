@@ -17,9 +17,9 @@
   const TICK_MS = 25;
   const XFADE = 1.5;           // ristihäivytys, s
   const MASTER = 0.9;
-  const MUSIC_LVL = 2.8;       // musiikkiväylän perustaso (kerrotaan vol²:lla)
-  const SFX_LVL = 0.28;        // hillitty efektitaso musiikkiin nähden (ei pumppaa kompressoria)
-  const FORGE_DUCK = 0.8;      // takomisessa musiikki -20 %
+  const MUSIC_LVL = 3.6;       // musiikkiväylän perustaso (kerrotaan vol²:lla)
+  const SFX_LVL = 0.07;        // hyvin hillitty efektitaso musiikkiin nähden
+  const FORGE_DUCK = 0.85;     // takomisessa musiikki -15 %
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const num = (v, d) => ((typeof v === 'number' && isFinite(v)) ? v : d);
