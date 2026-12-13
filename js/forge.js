@@ -1160,11 +1160,19 @@
   // 4. MUOTOILU
   // =====================================================================
   const TOOLS = {
-    flat: { name: 'Tasavasara', desc: 'Levittää paksun kohdan naapureihin, kuvioon ensin.' },
-    peen: { name: 'Pena', desc: 'Venyttää: yksikkö valittuun suuntaan ensimmäiseen aukkoon.' },
-    horn: { name: 'Sarvi', desc: 'Taivuttaa yksikön lähimpään kuvion aukkoon.' },
+    flat: { name: 'Tasavasara', desc: 'Ainoa tasoitustyökalu: levittää paksun kohdan naapureihin.' },
+    peen: { name: 'Pena', desc: 'Siirtää ohuen palan suuntaan kiinni muuhun metalliin.' },
+    horn: { name: 'Sarvi', desc: 'Taivuttaa ohuen palan lähimpään kuvion aukkoon.' },
     cut: { name: 'Leikkuri', desc: 'Leikkaa metallia pois (paksusta 2). Massa menetetään.' },
   };
+  function touchesMetalAfter(G, a, b, fx, fy) {
+    return DIRS.some(([nx, ny]) => {
+      const rx = a + nx, ry = b + ny;
+      if (!inb(rx, ry)) return false;
+      if (rx === fx && ry === fy) return false;
+      return G[ry][rx] > 0;
+    });
+  }
   function planStrike(tool, x, y, dir) {
     const G = F.grid, T = F.T;
     const m = G[y][x];
@@ -1180,26 +1188,32 @@
       return { ok: true, moves, removes: [], hole: false };
     }
     if (tool === 'peen') {
+      if (m >= 2) return { ok: false, reason: 'Tasoita ensin tasavasaralla' };
       const [dx, dy] = DIRS[dir];
       const range = Math.round(4 + 2 * av);
       for (let k = 1; k <= range; k++) {
         const a = x + dx * k, b = y + dy * k;
         if (!inb(a, b)) return { ok: false, reason: 'Reuna tulee vastaan' };
-        if (G[b][a] === 0) return { ok: true, moves: [[x, y, a, b]], removes: [], hole: m === 1 && T[y][x] };
+        if (G[b][a] === 0) {
+          if (!touchesMetalAfter(G, a, b, x, y)) return { ok: false, reason: 'Palan on kosketettava metallia' };
+          return { ok: true, moves: [[x, y, a, b]], removes: [], hole: T[y][x] };
+        }
       }
       return { ok: false, reason: 'Liian pitkä matka' };
     }
     if (tool === 'horn') {
+      if (m >= 2) return { ok: false, reason: 'Tasoita ensin tasavasaralla' };
       let best = null, bd = 1e9;
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         if (!dx && !dy) continue;
         const a = x + dx, b = y + dy;
         if (!inb(a, b) || !T[b][a] || G[b][a] !== 0) continue;
+        if (!touchesMetalAfter(G, a, b, x, y)) continue;
         const d = dx * dx + dy * dy;
         if (d < bd) { bd = d; best = [a, b]; }
       }
       if (!best) return { ok: false, reason: 'Ei aukkoa lähellä' };
-      return { ok: true, moves: [[x, y, best[0], best[1]]], removes: [], hole: m === 1 && T[y][x] };
+      return { ok: true, moves: [[x, y, best[0], best[1]]], removes: [], hole: T[y][x] };
     }
     if (tool === 'cut') return { ok: true, moves: [], removes: m >= 3 ? [[x, y], [x, y]] : [[x, y]], hole: m === 1 && T[y][x] };
     return { ok: false, reason: '' };
