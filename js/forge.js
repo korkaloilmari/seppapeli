@@ -685,7 +685,7 @@
         label('Ikkunassa ' + ph.tIn.toFixed(1) + ' s', 138, '#9a8a70');
         label('Vihreällä ' + (ph.tSweet || 0).toFixed(1) + ' s', 149, '#7fe07a');
         if (ph.tBurn > 0) label('Palanut ' + ph.tBurn.toFixed(1) + ' s', 160, '#ff6a5a');
-        const tip = ph.soak >= 1 ? 'Valmis alasimelle!' : F.h < F.mat.heat.lo ? 'Pumppaa palkeita.' : F.h > F.mat.heat.hi ? 'Anna jäähtyä hieman.' : 'Pidä vihreällä alueella.';
+        const tip = ph.soak >= 1 ? 'Valmis alasimelle!' : !ph.started ? 'Kuumenna vihreälle alueelle.' : F.h < F.mat.heat.lo ? 'Pumppaa palkeita.' : F.h > F.mat.heat.hi ? 'Anna jäähtyä hieman.' : 'Pidä vihreällä alueella.';
         S.wrap(tip, 142).forEach((l, i) => txt(l, 480, 174 + i * 10, { color: '#e8dcc8' }));
         txt('Hiilet hiipuvat,', 480, 200, { color: '#8a7a60' });
         txt('metalli seuraa viiveellä.', 480, 210, { color: '#8a7a60' });
@@ -905,14 +905,14 @@
   // =====================================================================
   PH.heat = {
     key: 'heat', label: 'Ahjo', station: 'forge',
-    help: ['Pumppaa palkeita: pidä metalli valkoisten merkkien välissä (pieni vihreä alue = 100 pistettä) kunnes läpikuumennus on täynnä. Punainen viiva = palaa!',
+    help: ['Pumppaa palkeita: läpikuumennus alkaa vasta kun lämpö osuu vihreälle alueelle. Pidä se koko ajan vihreällä 100 pisteeseen! Punainen viiva = palaa!',
       'Välilyönti tai hiiri pohjassa: palkeet (päästä välillä irti) | Enter: alasimelle | Esc: luovu'],
     enter() {
       this.soak = 0;
       this.need = (F.repair ? 3.5 : 4.5) + F.units * 1.1;
       this.tIn = 0; this.tSweet = 0; this.tOver = 0; this.tUnder = 0; this.tBurn = 0;
       this.leftWhite = 0; this.outWhiteT = 0; this.wasInWhite = false;
-      this.reached = false; this.full = false;
+      this.started = false; this.full = false;
       Forge.reset();
       loop('fire', true);
     },
@@ -920,18 +920,23 @@
       Forge.update(dt);
       const m = F.mat, h = F.h, sw = heatSweet(m);
       const inWhite = h >= m.heat.lo && h <= m.heat.hi;
-      if (inWhite) {
-        this.tIn += dt; this.reached = true; this.wasInWhite = true; this.soak += dt / this.need;
-        if (h >= sw.lo && h <= sw.hi) this.tSweet += dt;
-      } else {
-        if (this.reached) {
+      const inSweet = h >= sw.lo && h <= sw.hi;
+      if (!this.started) {
+        if (inSweet) { this.started = true; this.wasInWhite = true; }
+        else if (h > m.burn) this.tBurn += dt;
+      }
+      if (this.started) {
+        if (inWhite) {
+          this.tIn += dt; this.wasInWhite = true; this.soak += dt / this.need;
+          if (inSweet) this.tSweet += dt;
+        } else {
           if (this.wasInWhite) { this.leftWhite++; this.wasInWhite = false; }
           this.outWhiteT += dt;
+          if (h > m.heat.hi) {
+            if (h > m.burn) this.tBurn += dt; else this.tOver += dt;
+            this.soak += (dt / this.need) * 0.6;
+          } else this.tUnder += dt;
         }
-        if (h > m.heat.hi) {
-          if (h > m.burn) this.tBurn += dt; else this.tOver += dt;
-          this.soak += (dt / this.need) * 0.6;
-        } else if (this.reached) this.tUnder += dt;
       }
       this.soak = Math.min(1, this.soak);
       if (this.soak >= 1 && !this.full) {
@@ -946,7 +951,10 @@
       const ratio = this.tIn / (this.tIn + 0.6 * this.tOver + 0.4 * this.tUnder + 0.0001);
       const sweetFrac = this.tIn > 0 ? clamp(this.tSweet / this.tIn, 0, 1) : 0;
       const outPen = this.leftWhite > 0 ? Math.min(40, this.leftWhite * 5 + this.outWhiteT * 10) : 0;
-      const score = clamp(35 + 51 * ratio + 14 * sweetFrac - outPen - Math.min(45, this.tBurn * 25), 0, 100);
+      const raw = clamp(35 + 51 * ratio + 14 * sweetFrac - outPen - Math.min(45, this.tBurn * 25), 0, 100);
+      // 100 pistettä vain jos lämpö pysyi koko läpikuumennuksen ajan vihreällä alueella
+      const allSweet = this.tIn > 0 && sweetFrac >= 0.999 && this.leftWhite === 0 && this.tBurn === 0;
+      const score = allSweet ? 100 : Math.min(99, raw);
       const notes = ['Vihreällä ' + this.tSweet.toFixed(1) + ' / ' + this.tIn.toFixed(1) + ' s'];
       if (this.leftWhite > 0) notes.push('Poistui ikkunasta ' + this.leftWhite + ' krt (-' + Math.round(outPen) + ' p)');
       else if (this.tOver > 0.5) notes.push('Liian kuuma ' + this.tOver.toFixed(1) + ' s');
