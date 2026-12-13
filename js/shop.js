@@ -203,7 +203,7 @@
   const STAGE_NAMES = {
     material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
     grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
-    engrave: 'Kaiverrus', gemset: 'Jalokivet',
+    engrave: 'Kaiverrus', gemset: 'Jalokivet', hilt: 'Kahva', polish: 'Sinistys',
   };
   const GROUPS = [
     { id: 'arki', label: 'Arki' }, { id: 'ase', label: 'Aseet' },
@@ -738,8 +738,12 @@
     sat = clamp(sat, 0, 1);
     const offer = Math.max(1, Math.round(fair * S.rand(0.85, 0.95)));
     const ceiling = Math.max(offer, fair * (0.98 + 0.4 * sat - 0.3 * tough) * S.rand(0.97, 1.03));
+    const mood = clamp(0.68 + 0.32 * sat - 0.16 * tough - (late ? 0.18 : 0) - (wrongMat ? 0.18 : 0), 0.30, 1.0);
+    const minPrice = Math.max(1, Math.round(offer * 0.72));
+    const maxPrice = Math.max(offer + 4, Math.round(Math.max(fair * 1.55, ceiling * 1.38)));
     sh.hag = {
       res, q, wsc, wrongMat, late, fair, sat, tough, offer, initialOffer: offer, ceiling,
+      mood, minPrice, maxPrice, ask: offer, drag: false,
       round: 0, anger: 0, greedy: false, done: false, final: false,
       mat: res.material || o.material || 'iron',
     };
@@ -823,55 +827,97 @@
     if (S.tut && S.tut.trigger) S.tut.trigger('shop_haggle');
   }
 
-  function doAsk(p) {
+  function submitHaggle(asked) {
     const h = sh.hag;
     const o = sh.order;
     const c = o.customer;
-    if (!h || h.done || h.final) return;
-    h.round++;
-    const asked = Math.max(h.offer + 1, Math.round(h.offer * (1 + p)));
-    if (h.round > 1) h.ceiling *= 0.97;
-    const over = asked / Math.max(1, h.ceiling);
-    const counterLim = 1.15 + 0.1 * h.sat - 0.1 * h.tough - (p > 0.3 ? 0.03 : 0);
+    if (!h || h.done) return;
+    asked = Math.max(1, Math.round(asked));
 
-    if (over <= 1) { settle(asked, 'raise'); return; }
-
-    if (over <= counterLim) {
-      let nv = Math.round(h.offer + (h.ceiling - h.offer) * S.rand(0.45, 0.75));
-      if (nv <= h.offer && h.offer + 1 <= h.ceiling) nv = h.offer + 1;
-      if (nv > h.offer) {
-        h.offer = nv;
-        if (c.mood === 'angry') c.mood = 'neutral';
-        say(fmt(L('haggle.counterOk', ['Entä {price}? Parempaa en tarjoa.']), orderVars(o, { price: money(nv) })));
-        sfx('click');
-      } else {
-        say(fmt(L('haggle.refuse', ['En maksa enempää.']), orderVars(o, { price: money(h.offer) })));
-        h.final = true;
-      }
-      if (h.round >= MAX_ROUNDS) h.final = true;
+    // Alennus: asiakas ilahtuu ja antaa lisämainetta reiluudesta
+    if (asked < h.offer) {
+      h.discountRep = asked <= Math.round(h.offer * 0.82) ? 2 : 1;
+      settle(asked, 'discount');
+      return;
+    }
+    // Asiakkaan nykyisen tarjouksen hyväksyminen sellaisenaan
+    if (asked === h.offer) {
+      settle(h.offer, 'accept');
       return;
     }
 
-    // Suuttuu
-    h.anger++;
-    h.greedy = true;
-    if (h.anger >= 2) {
+    // Vastatarjous yli asiakkaan hinnan
+    h.round++;
+    if (h.final) {
+      h.mood = 0;
+      h.greedy = true;
       const pay = h.q >= 45 ? Math.min(h.initialOffer, h.offer) : 0;
       settle(pay, 'leave');
       return;
     }
-    h.offer = Math.max(1, Math.round(h.offer * 0.9));
-    h.ceiling *= 0.92;
-    h.sat = Math.max(0, h.sat - 0.15);
-    c.patience *= 0.3;
-    c.mood = 'angry';
+
+    // Mahtuu asiakkaan kipukynnyksen sisään -> kaupat heti!
+    if (asked <= Math.round(h.ceiling)) {
+      settle(asked, 'raise');
+      return;
+    }
+
+    // Yli kipukynnyksen -> kuluttaa pinnaa sen mukaan, kuinka ahne pyyntö oli
+    const over = (asked - h.ceiling) / Math.max(1, h.ceiling);
+    const drain = (0.18 + over * (0.95 + 0.55 * h.tough)) * (1.15 - 0.3 * h.sat);
+    h.mood = clamp(h.mood - drain, 0, 1);
+
+    // Pinna paloi loppuun -> vihainen lähtö
+    if (h.mood <= 0.02) {
+      h.mood = 0;
+      h.greedy = true;
+      const pay = h.q >= 45 ? Math.min(h.initialOffer, h.offer) : 0;
+      settle(pay, 'leave');
+      return;
+    }
+
+    // Vastatarjous: asiakas tulee vastaan ja hintahaarukka kapenee (KCD2-tyyliin)
+    const harsh = over > 0.35;
+    const step = harsh ? S.rand(0.18, 0.36) : S.rand(0.42, 0.68);
+    let nv = Math.round(h.offer + (h.ceiling - h.offer) * step);
+    if (nv <= h.offer && h.offer + 1 <= Math.floor(h.ceiling)) nv = h.offer + 1;
+    if (nv > h.offer) h.offer = nv;
+    h.maxPrice = Math.max(h.offer + 1, asked - 1);
+    h.ceiling *= harsh ? 0.94 : 0.98;
+    h.minPrice = Math.min(h.minPrice, Math.max(1, Math.round(h.offer * 0.72)));
+
+    if (harsh) {
+      h.anger++;
+      h.greedy = true;
+      c.patience *= 0.45;
+      c.mood = 'angry';
+      sfx('angry');
+      S.shake(2);
+    } else {
+      if (c.mood === 'angry') c.mood = 'neutral';
+      sfx('click');
+    }
+
     const pstr = money(h.offer);
-    let line = fmt(L('haggle.counterAngry', ['Älä viitsi! Tuo on röyhkeää.']), orderVars(o, { price: pstr }));
-    if (line.indexOf(pstr) < 0) line += ' Tarjoukseni on nyt ' + pstr + '.';
-    say(line);
-    sfx('angry');
-    S.shake(3);
-    if (h.round >= MAX_ROUNDS) h.final = true;
+    if (h.mood < 0.24 || h.offer >= Math.floor(h.ceiling) || h.maxPrice <= h.offer + 1) {
+      h.final = true;
+      h.maxPrice = Math.max(h.offer, h.maxPrice);
+      h.ask = h.offer;
+      say(S.pick([
+        'Tämä on viimeinen tarjoukseni: ' + pstr + '. Ota tai jätä!',
+        'Enempää en maksa. ' + pstr + ' – lopullinen sana.',
+        pstr + ', eikä markkaakaan yli. Sovitaanko?',
+      ]));
+    } else {
+      h.ask = clamp(Math.round((h.offer + h.maxPrice) / 2), h.offer, h.maxPrice);
+      if (harsh) {
+        let line = fmt(L('haggle.counterAngry', ['Älä viitsi! Tuo on röyhkeää.']), orderVars(o, { price: pstr }));
+        if (line.indexOf(pstr) < 0) line += ' Voin tulla vastaan summaan ' + pstr + '.';
+        say(line);
+      } else {
+        say(fmt(L('haggle.counterOk', ['Entä {price}? Tule vähän vastaan.']), orderVars(o, { price: pstr })));
+      }
+    }
   }
 
   function settle(price, kind) {
@@ -903,9 +949,9 @@
       sfx('angry');
       S.shake(4);
     } else {
-      if (kind === 'raise' && price > h.fair * 1.2) h.greedy = true;
+      if (kind === 'raise' && price > h.fair * 1.25) h.greedy = true;
       if (h.greedy) addRep(-1, 'ahneus');
-      if (kind === 'discount') addRep(1, 'reiluus');
+      if (kind === 'discount') addRep(h.discountRep || 1, 'reiluus');
       c.mood = (kind === 'discount' || h.sat >= 0.45) ? 'happy' : 'neutral';
       let line;
       if (kind === 'raise') line = fmt(L('haggle.accept', ['Hyvä on, sovittu.']), vars);
@@ -2694,39 +2740,127 @@
       return;
     }
 
-    // tinkiminen
-    S.text('Tyytyväisyys', rx, ry, { color: COL.muted });
-    const moodTxt = h.sat >= 0.65 ? 'tyytyväinen' : h.sat >= 0.4 ? 'neutraali' : 'tyytymätön';
-    S.text(moodTxt, rx + rw, ry, { align: 'right', color: h.sat >= 0.65 ? COL.green : h.sat >= 0.4 ? COL.yellow : COL.red });
-    S.bar(rx, ry + 10, rw, 4, h.sat, h.sat >= 0.65 ? '#5fb04a' : h.sat >= 0.4 ? '#e0c040' : '#d04a3a');
-    ry += 20;
+    // KCD2-tyylinen tinkiminen: kärsivällisyysmittari + liukusäädin
+    const mood = h.mood != null ? h.mood : h.sat;
+    const moodCol = mood >= 0.6 ? '#5fb04a' : mood >= 0.3 ? '#e0b840' : '#d84838';
+    const moodTxt = mood >= 0.6 ? 'rauhallinen' : mood >= 0.3 ? 'kireä' : 'lopussa!';
+    S.text('Pinna', rx, ry, { color: COL.muted });
+    S.text(moodTxt, rx + rw, ry, { align: 'right', color: mood >= 0.6 ? COL.green : mood >= 0.3 ? COL.yellow : COL.red });
+    S.bar(rx, ry + 10, rw, 5, mood, moodCol);
+    ry += 19;
+
+    // Asiakkaan nykyinen tarjous
+    S.text(h.final ? 'Viimeinen tarjous:' : 'Asiakkaan tarjous:', rx, ry, { color: h.final ? COL.red : COL.muted });
+    S.text(money(h.offer), rx + rw, ry, { align: 'right', color: COL.gold });
+    ry += 14;
+
+    // Pelaajan valitsema pyyntö
+    const minP = h.minPrice || Math.max(1, Math.round(h.offer * 0.72));
+    const maxP = Math.max(minP + 1, h.maxPrice || h.offer + 4);
+    h.ask = clamp(Math.round(h.ask == null ? h.offer : h.ask), minP, maxP);
 
     const ox = x + w / 2;
-    const roundTxt = h.final ? 'Viimeinen tarjous' : 'Tarjous (kierros ' + Math.min(MAX_ROUNDS, h.round + 1) + '/' + MAX_ROUNDS + ')';
-    S.text(roundTxt, ox, ry, { align: 'center', color: h.final ? COL.red : COL.muted });
-    ry += 11;
-    const pstr = money(h.offer);
-    const tw3 = tw(pstr, 3);
-    const total = 18 + 6 + tw3;
-    const sx = Math.round(ox - total / 2);
-    iconBig(ctx, 'coin', sx, ry + 2);
-    S.text(pstr, sx + 24, ry, { scale: 3, color: COL.gold });
-    ry += 26;
+    const askStr = money(h.ask);
+    const askCol = h.ask < h.offer ? COL.green : h.ask === h.offer ? COL.gold : (h.final ? COL.red : '#ffb854');
+    const tw2 = tw(askStr, 2);
+    const sx = Math.round(ox - (12 + tw2) / 2);
+    icon(ctx, 'coin', sx, ry + 2);
+    S.text(askStr, sx + 12, ry, { scale: 2, color: askCol });
+
+    let subTxt, subCol;
+    if (h.ask < h.offer) {
+      const repB = h.ask <= Math.round(h.offer * 0.82) ? 2 : 1;
+      subTxt = (repB > 1 ? 'Reilu alennus' : 'Alennus') + ' (+' + repB + ' maine)';
+      subCol = COL.green;
+    } else if (h.ask === h.offer) {
+      subTxt = 'Hyväksy asiakkaan tarjous';
+      subCol = COL.muted;
+    } else {
+      const diff = h.ask - h.offer;
+      const pct = Math.round(diff / Math.max(1, h.offer) * 100);
+      subTxt = h.final ? 'Riski! Asiakas voi suuttua' : '+' + money(diff) + ' (+' + pct + ' %)';
+      subCol = h.final ? COL.red : '#e8a850';
+    }
+    S.text(subTxt, ox, ry + 17, { align: 'center', color: subCol });
+    ry += 30;
+
+    // Interaktiivinen hintaliukusäädin (- [===|===] +)
+    const en = interactive && speechDone() && !sh.skipFrame && !h.done;
+    const btnW = 18, btnH = 16;
+    const tx = rx + btnW + 5;
+    const trW = rw - (btnW + 5) * 2;
+    const ty = ry + 5, th = 6;
+    const span = Math.max(1, maxP - minP);
+    const norm = (v) => clamp((v - minP) / span, 0, 1);
+
+    if (en) {
+      if (S.keyPressed('ArrowLeft') || S.keyPressed('KeyA')) {
+        h.ask = clamp(h.ask - 1, minP, maxP);
+      }
+      if (S.keyPressed('ArrowRight') || S.keyPressed('KeyD')) {
+        h.ask = clamp(h.ask + 1, minP, maxP);
+      }
+      if (S.button('hag_dn', rx, ry, btnW, btnH, '-', { small: true, enabled: h.ask > minP })) {
+        h.ask = clamp(h.ask - 1, minP, maxP);
+      }
+      if (S.button('hag_up', rx + rw - btnW, ry, btnW, btnH, '+', { small: true, enabled: h.ask < maxP })) {
+        h.ask = clamp(h.ask + 1, minP, maxP);
+      }
+      const inp = S.input;
+      const hit = S.hover(tx - 4, ry - 2, trW + 8, btnH + 4);
+      if (inp.pressed && hit) h.drag = true;
+      if (h.drag) {
+        if (!inp.down && !inp.pressed) h.drag = false;
+        else {
+          const p = clamp((inp.x - tx) / trW, 0, 1);
+          h.ask = clamp(Math.round(minP + p * span), minP, maxP);
+        }
+      }
+    } else {
+      h.drag = false;
+    }
+
+    // Ura: vihreä alennusalue vasemmalla, keltainen-punainen korotusalue oikealla
+    const offerX = tx + Math.round(trW * norm(h.offer));
+    const askX = tx + Math.round(trW * norm(h.ask));
+    S.rect(tx - 1, ty - 1, trW + 2, th + 2, '#140a05');
+    S.rect(tx, ty, trW, th, '#26180d');
+    if (offerX > tx) S.rect(tx, ty, offerX - tx, th, '#2e4d26');
+    if (offerX < tx + trW) {
+      const rw2 = tx + trW - offerX;
+      S.rect(offerX, ty, rw2, th, '#5c3818');
+      if (rw2 > 8) S.rect(offerX + Math.round(rw2 * 0.6), ty, rw2 - Math.round(rw2 * 0.6), th, '#6e2418');
+    }
+    // Täyttö nykyisestä tarjouksesta valittuun hintaan
+    if (askX !== offerX) {
+      const fx = Math.min(offerX, askX), fw = Math.abs(askX - offerX);
+      S.rect(fx, ty + 1, fw, th - 2, h.ask < h.offer ? '#6cc452' : '#e8a23c');
+    }
+    // Asiakkaan tarjouksen pystymerkki
+    S.rect(offerX, ty - 2, 1, th + 4, '#f4e9d8');
+    // Kultainen liukukahva
+    S.rect(askX - 3, ty - 3, 7, th + 6, '#140a05');
+    S.rect(askX - 2, ty - 2, 5, th + 4, h.ask < h.offer ? '#8be068' : '#ffd260');
+    S.rect(askX - 1, ty - 1, 3, th + 2, h.ask < h.offer ? '#c8f8a8' : '#fff0b0');
+
+    // Ääriarvot uran alla
+    S.text(money(minP), tx, ry + 16, { color: COL.dim });
+    S.text(money(maxP), tx + trW, ry + 16, { align: 'right', color: COL.dim });
 
     if (!interactive) return;
-    const en = speechDone() && !sh.skipFrame && !h.done;
-    const canAsk = en && !h.final && h.round < MAX_ROUNDS;
-    const bw = w - 16, bx = x + 8, bh = 18, gap = 20;
-    let by = y + CARD_H - 4 - gap * 4;
-    if (by < ry) by = ry;
-    if (S.button('hag_ok', bx, by, bw, bh, '1  Hyväksy', { enabled: en, hotkey: 'Digit1', small: true }) && en) settle(h.offer, 'accept');
-    by += gap;
-    if (S.button('hag_s', bx, by, bw, bh, '2  Pyydä vähän enemmän (+15 %)', { enabled: canAsk, hotkey: 'Digit2', small: true }) && canAsk) doAsk(0.15);
-    by += gap;
-    if (S.button('hag_l', bx, by, bw, bh, '3  Pyydä paljon enemmän (+35 %)', { enabled: canAsk, hotkey: 'Digit3', small: true }) && canAsk) doAsk(0.35);
-    by += gap;
-    if (S.button('hag_d', bx, by, bw, bh, '4  Anna alennus (-20 %)', { enabled: en, hotkey: 'Digit4', small: true }) && en) {
-      settle(Math.max(1, Math.round(h.offer * 0.8)), 'discount');
+    const bw = w - 16, bx = x + 8;
+    const mainLbl = h.ask < h.offer
+      ? 'Anna alennus (' + askStr + ')'
+      : h.ask === h.offer
+        ? 'Hyväksy tarjous (' + askStr + ')'
+        : 'Tarjoa ' + askStr;
+    const yBtn1 = y + CARD_H - 46;
+    const yBtn2 = y + CARD_H - 23;
+    if (S.button('hag_submit', bx, yBtn1, bw, 20, mainLbl, { enabled: en, hotkey: 'Enter', active: true }) && en) {
+      submitHaggle(h.ask);
+    }
+    if (S.button('hag_accept', bx, yBtn2, bw, 18, 'Hyväksy ' + money(h.offer) + ' (Välilyönti)', { enabled: en, hotkey: 'Space', small: true }) && en) {
+      settle(h.offer, 'accept');
     }
   }
 

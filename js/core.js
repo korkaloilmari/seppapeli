@@ -1260,10 +1260,20 @@ window.S = window.S || {};
       hl: { x: 52, y: 40, w: 412, h: 260 },
       lines: 'Vedä terää hiomakiven yli hiiri pohjassa tasaisella vauhdilla koko terän pituudelta.',
     },
+    forge_hilt: {
+      title: 'Kahvan kiinnitys',
+      hl: { x: 52, y: 40, w: 412, h: 260 },
+      lines: 'Valitse ensin kahvamateriaali (tammi, nahkakääre tai luu ja messinki). Suorista kahva vihreälle keskilinjalle ja napsauta, sitten kiilaa se kiinni kolmella ajoitetulla lyönnillä kutistuvan renkaan osuessa kohteeseen.',
+    },
+    forge_polish: {
+      title: 'Lämpösinistys',
+      hl: { x: 52, y: 40, w: 412, h: 260 },
+      lines: 'Kiillota ensin pinta tasaiseksi vetämällä nahkaa esineen yli hiiri pohjassa. Valitse sitten tavoitesävy, kuumenna pintaa pitämällä hiirtä tai Välilyöntiä pohjassa ja päästä irti vihreän ikkunan kohdalla ennen kuin sävy palaa.',
+    },
     shop_haggle: {
       title: 'Tinkiminen',
-      hl: { x: 382, y: 200, w: 246, h: 146 },
-      lines: 'Asiakas tarjoaa hinnan työn laadun mukaan. Voit hyväksyä hinnan tai pyytää enemmän (+15% / +35%). Liian ahne pyyntö suututtaa asiakkaan ja laskee mainetta!',
+      hl: { x: 414, y: 24, w: 220, h: 232 },
+      lines: 'Säädä hintapyyntöä liukusäätimellä (tai nuolinäppäimillä). Asiakas tulee vastaan, mutta liian ahne pyyntö kuluttaa pinnaa. Hinnan laskeminen alle tarjouksen tuo mainetta reiluudesta!',
     },
     dayEnd_first: {
       title: 'Päivä 1 päättyi!',

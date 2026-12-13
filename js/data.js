@@ -120,6 +120,13 @@
     },
   };
 
+  // Kahvamateriaalit (Laajennus 6: hilt-vaihe)
+  const HILT_MATERIALS = [
+    { id: 'oak',     name: 'Tammi',          cost: 0,  colors: ['#4a2e14', '#7a4e26', '#a8723c'], beauty: 0.45, durability: 0.85, desc: 'Vahva ja luotettava tammivarsi (ilmainen).' },
+    { id: 'leather', name: 'Nahkakääre',     cost: 6,  colors: ['#3a1d14', '#6b3622', '#9a5436'], beauty: 0.72, durability: 0.78, desc: 'Pitävä ja tyylikäs nahkakääre (+kauneus).' },
+    { id: 'bone',    name: 'Luu & messinki', cost: 14, colors: ['#8a806e', '#cfc4aa', '#f2ead8'], beauty: 0.96, durability: 0.70, desc: 'Hienostunut luukahva messinkirenkain (huippukauneus).' },
+  ];
+
   // ---------------------------------------------------------------------------
   // ESINEET
   // shape: '#' = metallia, '.' = tyhjää. Kaikki rivit saman pituisia.
@@ -521,42 +528,42 @@
     axe: {
       id: 'axe', name: 'Kirves', part: 'kirveen', gen: 'kirveen',
       basePrice: 34, minRep: 8,
-      units: { min: 2, max: 4, ideal: 3 }, hits: 14, grind: true, time: 130,
+      units: { min: 2, max: 4, ideal: 3 }, hits: 14, grind: true, time: 145,
       shape: SHAPE_AXE, edge: rightEdge(SHAPE_AXE),
       wishes: ['sharp', 'durable', 'light', 'beautiful', 'fast'],
-      group: 'arki', recipe: null, stages: null, masterOf: null,
+      group: 'arki', recipe: null, stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
     },
     sword: {
       id: 'sword', name: 'Miekka', part: 'miekan', gen: 'miekan',
       basePrice: 75, minRep: 25,
-      units: { min: 3, max: 6, ideal: 4 }, hits: 20, grind: true, time: 180,
+      units: { min: 3, max: 6, ideal: 4 }, hits: 20, grind: true, time: 195,
       shape: SHAPE_SWORD, edge: bladeEdges(SHAPE_SWORD, 12),
       wishes: ['sharp', 'light', 'beautiful', 'durable', 'fast'],
-      group: 'ase', recipe: null, stages: null, masterOf: null,
+      group: 'ase', recipe: null, stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
     },
 
     // --- Arkiset työkalut ---
     shovel: {
       id: 'shovel', name: 'Lapion terä', part: 'lapion terän', gen: 'lapion terän',
       basePrice: 18, minRep: 0,
-      units: { min: 2, max: 3, ideal: 2 }, hits: 10, grind: false, time: 95,
+      units: { min: 2, max: 3, ideal: 2 }, hits: 10, grind: false, time: 110,
       shape: SHAPE_SHOVEL, edge: null,
       wishes: ['durable', 'light', 'fast'],
-      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench'], masterOf: null,
+      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench', 'hilt'], masterOf: null,
       recipe: { price: 50, minRep: 0, source: 'shop',
         desc: 'Leveä terä ojiin ja kasvimaalle. Helppo työ, jota kysytään joka kylässä.' },
     },
     sickle: {
       id: 'sickle', name: 'Sirppi', part: 'sirpin', gen: 'sirpin',
       basePrice: 26, minRep: 5,
-      units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: true, time: 120,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: true, time: 135,
       shape: SHAPE_SICKLE,
       // sisäkaaren terä kärjestä kantaan
       edge: [[20, 5], [19, 4], [18, 3], [17, 2], [16, 2], [15, 2], [14, 1], [13, 1], [12, 1], [11, 1],
         [10, 1], [9, 1], [8, 1], [7, 2], [6, 2], [5, 3], [4, 3], [3, 4], [3, 5], [2, 6], [2, 7], [2, 8],
         [3, 9], [4, 10], [5, 11], [6, 11], [7, 12], [8, 12], [9, 12], [10, 12], [11, 12]],
       wishes: ['sharp', 'light', 'durable', 'fast'],
-      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench', 'grind'], masterOf: null,
+      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
       recipe: { price: 75, minRep: 5, source: 'shop',
         desc: 'Kaareva terä viljan leikkuuseen. Sisäkaaren hionta vaatii tarkkuutta.' },
     },
@@ -575,10 +582,10 @@
     dagger: {
       id: 'dagger', name: 'Tikari', part: 'tikarin', gen: 'tikarin',
       basePrice: 42, minRep: 15,
-      units: { min: 1, max: 3, ideal: 2 }, hits: 12, grind: true, time: 125,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 12, grind: true, time: 140,
       shape: SHAPE_DAGGER, edge: bladeEdges(SHAPE_DAGGER, 9),
       wishes: ['sharp', 'light', 'beautiful', 'fast'],
-      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind'], masterOf: null,
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
       recipe: { price: 130, minRep: 15, source: 'shop',
         desc: 'Lyhyt kaksiteräinen ase vyölle. Kauppiaat ja vartijat haluavat sellaisen.' },
     },
@@ -595,10 +602,10 @@
     mace: {
       id: 'mace', name: 'Nuijan pää', part: 'nuijan pään', gen: 'nuijan pään',
       basePrice: 64, minRep: 30,
-      units: { min: 3, max: 5, ideal: 4 }, hits: 18, grind: false, time: 160,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 18, grind: false, time: 175,
       shape: SHAPE_MACE, edge: null,
       wishes: ['durable', 'beautiful', 'fast'],
-      group: 'ase', stages: ['heat', 'hammer', 'shape', 'weld', 'quench'], masterOf: null,
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'weld', 'quench', 'hilt'], masterOf: null,
       recipe: { price: 210, minRep: 30, source: 'shop',
         desc: 'Laipallinen nuijan pää. Laipat takohitsataan runkoon, ja kypärät rytisevät.' },
     },
@@ -639,10 +646,10 @@
     helmet: {
       id: 'helmet', name: 'Kypärä', part: 'kypärän', gen: 'kypärän',
       basePrice: 85, minRep: 35,
-      units: { min: 3, max: 5, ideal: 4 }, hits: 14, grind: false, time: 150,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 14, grind: false, time: 168,
       shape: SHAPE_HELMET, edge: null,
       wishes: ['durable', 'light', 'beautiful', 'fast'],
-      group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench'], masterOf: null,
+      group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench', 'polish'], masterOf: null,
       recipe: { price: 260, minRep: 35, source: 'shop',
         desc: 'Nenäsuojainen kupukypärä. Levy taotaan kuvuksi ja reunavanne niitataan kiinni.' },
     },
@@ -659,10 +666,10 @@
     spurs: {
       id: 'spurs', name: 'Kannukset', part: 'kannukset', gen: 'kannusten',
       basePrice: 68, minRep: 45,
-      units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: false, time: 135,
+      units: { min: 1, max: 3, ideal: 2 }, hits: 10, grind: false, time: 153,
       shape: SHAPE_SPURS, edge: null,
       wishes: ['beautiful', 'light', 'durable', 'fast'],
-      group: 'varuste', stages: ['heat', 'hammer', 'shape', 'engrave'], masterOf: null,
+      group: 'varuste', stages: ['heat', 'hammer', 'shape', 'engrave', 'polish'], masterOf: null,
       recipe: { price: 200, minRep: 45, source: 'blueprint',
         desc: 'Ratsastajan kannukset tähtipyörällä. Ritarit ovat niistä tarkkoja. Opitaan piirustuksesta.' },
     },
@@ -671,30 +678,30 @@
     waraxe: {
       id: 'waraxe', name: 'Sotakirves', part: 'sotakirveen', gen: 'sotakirveen',
       basePrice: 72, minRep: 40,
-      units: { min: 3, max: 5, ideal: 4 }, hits: 22, grind: true, time: 230,
+      units: { min: 3, max: 5, ideal: 4 }, hits: 22, grind: true, time: 245,
       shape: SHAPE_WARAXE, edge: rightEdge(SHAPE_WARAXE),
       wishes: ['sharp', 'durable', 'beautiful', 'light', 'fast'],
-      group: 'ase', stages: ['heat', 'hammer', 'weld', 'shape', 'quench', 'grind'], masterOf: 'axe',
+      group: 'ase', stages: ['heat', 'hammer', 'weld', 'shape', 'quench', 'grind', 'hilt'], masterOf: 'axe',
       recipe: { price: 340, minRep: 40, source: 'merchant',
         desc: 'Partainen sotakirves takapiikillä. Teräksinen terä hitsataan rautaiseen runkoon.' },
     },
     knightsword: {
       id: 'knightsword', name: 'Ritarin miekka', part: 'ritarin miekan', gen: 'ritarin miekan',
       basePrice: 155, minRep: 55,
-      units: { min: 4, max: 6, ideal: 5 }, hits: 28, grind: true, time: 270,
+      units: { min: 4, max: 6, ideal: 5 }, hits: 28, grind: true, time: 300,
       shape: SHAPE_KNIGHTSWORD, edge: bladeEdges(SHAPE_KNIGHTSWORD, 13),
       wishes: ['sharp', 'beautiful', 'light', 'durable', 'fast'],
-      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'engrave'], masterOf: 'sword',
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'engrave', 'polish', 'hilt'], masterOf: 'sword',
       recipe: { price: 520, minRep: 55, source: 'merchant',
         desc: 'Pitkä, tasapainoinen terä ja leveä väistin. Kaiverrus kertoo, kenen miekka on.' },
     },
     tourneyhelm: {
       id: 'tourneyhelm', name: 'Turnauskypärä', part: 'turnauskypärän', gen: 'turnauskypärän',
       basePrice: 175, minRep: 65,
-      units: { min: 4, max: 6, ideal: 5 }, hits: 20, grind: false, time: 230,
+      units: { min: 4, max: 6, ideal: 5 }, hits: 20, grind: false, time: 248,
       shape: SHAPE_TOURNEYHELM, edge: null,
       wishes: ['durable', 'beautiful', 'light', 'fast'],
-      group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench', 'engrave'], masterOf: 'helmet',
+      group: 'varuste', stages: ['heat', 'dish', 'rivet', 'quench', 'engrave', 'polish'], masterOf: 'helmet',
       recipe: { price: 600, minRep: 65, source: 'merchant',
         desc: 'Umpinainen ruukkukypärä silmärakoineen. Turnauksissa ei katsota hintaa, vaan kiiltoa.' },
     },
@@ -746,10 +753,10 @@
     marshalBlade: {
       id: 'marshalBlade', name: 'Hovimarsalkan miekka', part: 'hovimarsalkan miekan', gen: 'hovimarsalkan miekan',
       group: 'ase', basePrice: 240, minRep: 999,
-      units: { min: 4, max: 4, ideal: 4 }, hits: 20, grind: true, time: 280,
+      units: { min: 4, max: 4, ideal: 4 }, hits: 20, grind: true, time: 310,
       shape: SHAPE_MARSHAL_BLADE, edge: bladeEdges(SHAPE_MARSHAL_BLADE, 11),
       wishes: ['sharp', 'beautiful'],
-      stages: ['heat', 'weld', 'shape', 'quench', 'grind', 'engrave'],
+      stages: ['heat', 'weld', 'shape', 'quench', 'grind', 'engrave', 'polish', 'hilt'],
       recipe: null, masterOf: null, specialOnly: true,
     },
   };
@@ -1385,7 +1392,7 @@
   const STAGE_NAMES = {
     material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
     grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
-    engrave: 'Kaiverrus', gemset: 'Jalokivet',
+    engrave: 'Kaiverrus', gemset: 'Jalokivet', hilt: 'Kahva', polish: 'Sinistys',
   };
 
   const RECIPE_GROUP_ORDER = ['arki', 'ase', 'varuste', 'koriste', 'seos'];
@@ -1464,6 +1471,6 @@
     return out;
   }
 
-  S.data = { MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, SPECIALS, fmt, wishScore, upgradeVal, repTier,
+  S.data = { MATERIALS, HILT_MATERIALS, ITEMS, WISHES, CUSTOMERS, UPGRADES, REP_TIERS, LINES, SPECIALS, fmt, wishScore, upgradeVal, repTier,
     DEFAULT_RECIPES, STAGE_NAMES, knows, learn, stagesFor, recipeList };
 })();

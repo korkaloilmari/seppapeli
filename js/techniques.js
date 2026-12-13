@@ -1,13 +1,15 @@
-// Sepän paja - uudet takomistavat (laajennus 2 & 4).
-// Rekisteröi kuusi takomisvaihetta S.forgeKit.register():lla latausvaiheessa:
+// Sepän paja - uudet takomistavat (laajennus 2, 4 & 6).
+// Rekisteröi kahdeksan takomisvaihetta S.forgeKit.register():lla latausvaiheessa:
 //   weld    Takohitsaus            juoksute saumaan, hitsauslämpö (ahjo + reheatMark), nopeat tarkat lyönnit
 //   fold    Kerrostus              taivutus kaaressa, hitsausrytmi, venytys; 2-4 kierrosta, kerrokset tuplaantuvat
 //   dish    Kupuntaonta            pyöreä levy ylhäältä, syvyyskartta, spiraali ulkoa sisään, sivuprofiili
 //   rivet   Niittaus               niittireiät + ajoitetut lyönnit; rengaspanssarille (mail) oma pujotustila
 //   engrave Kaiverrus              katkoviivan seuraaminen hiiri pohjassa tasaisella vauhdilla
 //   gemset  Jalokivien istutus     5 jalokiveä kruunuun: asettelu tärinässä + 4 kultakynnen taivutus paineella
+//   hilt    Kahvan kiinnitys       materiaalivalinta, kahvan suoristus keskilinjaan, 3 ajoitettua kiilalyöntiä
+//   polish  Lämpösinistys          10 vyöhykkeen kiillotus kiillotusnahalla + teräksen lämpösinistys hiilipannulla
 // F:stä luetaan vain item, itemId, mat, matId, h, t, units, repair, flaws, scores, reheat, uiOn,
-// order; kirjoitetaan vain F.h:ta. Kaikki muu kulkee S.forgeKitin kautta.
+// order; kirjoitetaan vain F.h, F.hiltMat ja F.polishTint. Kaikki muu kulkee S.forgeKitin kautta.
 (() => {
   'use strict';
   const S = (window.S = window.S || {});
@@ -2524,9 +2526,807 @@
   };
 
   // =====================================================================
+  // 7. KAHVAN KIINNITYS
+  // =====================================================================
+  const HILT_MATS_FALLBACK = [
+    { id: 'oak',     name: 'Tammi',          cost: 0,  colors: ['#4a2e14', '#7a4e26', '#a8723c'], beauty: 0.45, durability: 0.85, desc: 'Vahva ja luotettava tammivarsi (ilmainen).' },
+    { id: 'leather', name: 'Nahkakääre',     cost: 6,  colors: ['#3a1d14', '#6b3622', '#9a5436'], beauty: 0.72, durability: 0.78, desc: 'Pitävä ja tyylikäs nahkakääre (+kauneus).' },
+    { id: 'bone',    name: 'Luu & messinki', cost: 14, colors: ['#8a806e', '#cfc4aa', '#f2ead8'], beauty: 0.96, durability: 0.70, desc: 'Hienostunut luukahva messinkirenkain (huippukauneus).' },
+  ];
+  function hiltMats() {
+    const src = S.data && Array.isArray(S.data.HILT_MATERIALS) && S.data.HILT_MATERIALS.length ? S.data.HILT_MATERIALS : HILT_MATS_FALLBACK;
+    return src;
+  }
+  function playerMoney() {
+    return S.state && typeof S.state.money === 'number' && isFinite(S.state.money) ? S.state.money : 0;
+  }
+  const HILT_HELP = {
+    pick: ['Valitse kahvan materiaali: ilmainen Tammi on aina käytettävissä, kalliimmat vaihtoehdot nostavat esineen kauneutta.',
+      '1/2/3 tai klikkaus: valitse materiaali | Enter: kiinnitä | Esc: luovu'],
+    align: ['Kohdista kahva metalliruodon jatkoksi vihreälle keskilinjalle. Varo käden sivuttaisheiluntaa ja kiinnitä klikkaamalla tai välilyönnillä.',
+      'Hiiri: kohdista | Klikkaus / Välilyönti: kiinnitä kahva | Esc: luovu'],
+    wedge: ['Lyö kiila pohjaan 3 ajoitetulla lyönnillä, kun kutistuva rengas osuu sisäympyrään. Liian aikainen voi halkaista kahvan, myöhäinen jättää sen löysäksi.',
+      'Klikkaus / Välilyönti: lyö kiilaa | Esc: luovu'],
+  };
+
+  function drawHiltHandle(cx, y, w, h, mat) {
+    const cols = (mat && mat.colors) || ['#4a2e14', '#7a4e26', '#a8723c'];
+    const c0 = cols[0], c1 = cols[1], c2 = cols[2];
+    const x = Math.round(cx - w / 2), yy = Math.round(y);
+    R(x + 2, yy + 2, w, h, 'rgba(0,0,0,0.35)');
+    R(x, yy, w, h, c0);
+    R(x + 2, yy + 1, Math.max(2, w - 4), Math.max(2, h - 2), c1);
+    R(x + 3, yy + 2, Math.max(1, Math.floor(w * 0.28)), Math.max(2, h - 4), c2);
+    if (mat && mat.id === 'leather') {
+      // Nahkakääreen vinot nauhat
+      for (let ry = yy + 6; ry < yy + h - 5; ry += 7) {
+        R(x + 1, ry, w - 2, 2, c0);
+        R(x + 2, ry + 2, w - 4, 1, c2);
+      }
+    } else if (mat && mat.id === 'bone') {
+      // Messinkirenkaat ylä-, keski- ja alapäässä
+      for (const ry of [yy + 3, yy + Math.floor(h / 2) - 2, yy + h - 7]) {
+        R(x - 1, ry, w + 2, 4, '#b8861e');
+        R(x, ry + 1, w, 1, '#ffe08a');
+      }
+    } else {
+      // Tammen puunsyyt
+      for (let gx = x + 4; gx < x + w - 3; gx += 4) {
+        R(gx, yy + 4, 1, h - 8, c0);
+      }
+    }
+    // Pieni metalliholkki yläpäässä
+    R(x - 2, yy - 2, w + 4, 4, '#6e6a64');
+    R(x - 1, yy - 1, w + 2, 1, '#b8b4ac');
+  }
+
+  function drawHiltBlade(cx, yBot) {
+    const id = F.itemId || '';
+    const mHi = mcol(0, 1.2), mMid = mcol(0, 0.95), mLo = mcol(0, 0.62);
+    if (id === 'axe' || id === 'waraxe') {
+      // Kirveen terä päässä
+      R(cx - 8, yBot - 44, 16, 44, mMid);
+      R(cx - 6, yBot - 42, 4, 40, mHi);
+      for (let dy = 0; dy < 38; dy++) {
+        const w = Math.round(14 + Math.sin((dy / 38) * Math.PI) * 28);
+        R(cx + 8, yBot - 42 + dy, w, 1, dy < 6 || dy > 32 ? mLo : mMid);
+        R(cx + 8 + w - 2, yBot - 42 + dy, 2, 1, mHi);
+        if (id === 'waraxe') {
+          R(cx - 8 - w, yBot - 42 + dy, w, 1, dy < 6 || dy > 32 ? mLo : mMid);
+          R(cx - 8 - w, yBot - 42 + dy, 2, 1, mHi);
+        }
+      }
+    } else if (id === 'mace') {
+      // Nuijan pää
+      disc(cx, yBot - 28, 20, mLo);
+      disc(cx, yBot - 28, 17, mMid);
+      disc(cx - 4, yBot - 32, 7, mHi);
+      for (let a = 0; a < TAU; a += TAU / 6) {
+        R(Math.round(cx + Math.cos(a) * 20) - 2, Math.round(yBot - 28 + Math.sin(a) * 20) - 2, 5, 5, mHi);
+      }
+    } else if (id === 'shovel') {
+      // Lapion terä
+      R(cx - 26, yBot - 52, 52, 44, mMid);
+      R(cx - 24, yBot - 50, 10, 40, mHi);
+      R(cx - 26, yBot - 52, 52, 2, mLo);
+      R(cx - 10, yBot - 8, 20, 8, mLo);
+    } else {
+      // Miekan / tikarin / sirpin terä ja väistin
+      const bw = id === 'dagger' ? 14 : 20;
+      R(cx - bw / 2, yBot - 64, bw, 56, mMid);
+      R(cx - bw / 2 + 2, yBot - 62, Math.max(2, bw / 4), 52, mHi);
+      R(cx - 1, yBot - 60, 2, 50, mLo);
+      // Väistin
+      R(cx - 32, yBot - 8, 64, 8, mLo);
+      R(cx - 30, yBot - 7, 60, 3, mHi);
+    }
+    // Ruoto (tang) alaspäin
+    R(cx - 5, yBot, 10, 44, mLo);
+    R(cx - 3, yBot, 4, 42, mMid);
+    R(cx - 2, yBot + 2, 1, 38, mHi);
+  }
+
+  const HILT = {
+    key: 'hilt', label: 'Kahvan kiinnitys', short: 'Kahva', station: 'bench', needsHeat: false,
+    get help() { return HILT_HELP[this.sub] || HILT_HELP.pick; },
+    enter() {
+      this.ended = false; this.endT = -1;
+      F.h = Math.min(num(F.h, 0), 0.1);
+      this.mats = hiltMats();
+      this.selIdx = 0;
+      this.mat = this.mats[0];
+      this.sub = 'pick';
+      this.cx = 258;
+      this.swayPh = rnd(0, TAU);
+      this.alignOff = 0;
+      this.alignScore = 100;
+      this.crooked = false;
+      this.waitRelease = false;
+      this.wedgeIdx = 0;
+      this.wedgeTotal = 3;
+      this.wedgeQ = [];
+      this.wedgeDepth = 0;
+      this.ring = null;
+      this.gap = 0;
+      this.earlyN = 0;
+      this.looseN = 0;
+      this.cracked = false;
+      this.loose = false;
+      this.hitFlash = 0;
+      this.last = null; this.lastT = 9;
+    },
+    canAfford(mat) {
+      const c = num(mat && mat.cost, 0);
+      return c <= 0 || playerMoney() >= c;
+    },
+    selectMat(i) {
+      if (i < 0 || i >= this.mats.length) return;
+      this.selIdx = i;
+      sfx('click', { vol: 0.55 });
+    },
+    confirmMat() {
+      const mat = this.mats[this.selIdx];
+      if (!mat) return;
+      if (!this.canAfford(mat)) {
+        sfx('error');
+        floatT('Ei tarpeeksi rahaa!', 258, 92, '#ff6a4a');
+        setLast(this, 'Ei rahaa!', '#ff6a4a');
+        return;
+      }
+      const c = num(mat.cost, 0);
+      if (c > 0 && S.state && typeof S.state.money === 'number') {
+        S.state.money = Math.max(0, S.state.money - c);
+      }
+      this.mat = mat;
+      F.hiltMat = mat.id;
+      sfx('pickup');
+      floatT(mat.name + ' valittu', 258, 92, '#ffe08a');
+      this.sub = 'align';
+      this.waitRelease = held() || keyHeld('Space');
+    },
+    handleX() {
+      const t = num(F.t, 0);
+      const bx = clamp(S.input.x, 124, 392);
+      const sway = Math.sin(t * 2.7 + this.swayPh) * 9.5 + Math.cos(t * 4.4 + this.swayPh * 1.6) * 4.5;
+      return bx + sway;
+    },
+    update(dt) {
+      if (this.ended) return;
+      this.lastT += dt;
+      if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+      if (this.endT >= 0) {
+        this.endT -= dt;
+        if (this.endT < 0) this.finish();
+        return;
+      }
+      if (this.waitRelease) {
+        if (!held() && !keyHeld('Space')) this.waitRelease = false;
+        else return;
+      }
+      if (this.sub === 'pick') this.updPick();
+      else if (this.sub === 'align') this.updAlign();
+      else if (this.sub === 'wedge') this.updWedge(dt);
+    },
+    updPick() {
+      if (key('Digit1')) this.selectMat(0);
+      if (key('Digit2') && this.mats.length > 1) this.selectMat(1);
+      if (key('Digit3') && this.mats.length > 2) this.selectMat(2);
+      if (enterKey()) { this.confirmMat(); return; }
+      if (clicked() && inArea()) {
+        const mx = S.input.x, my = S.input.y;
+        const cw = 122, ch = 166, gap = 10;
+        const x0 = Math.round(258 - (this.mats.length * cw + (this.mats.length - 1) * gap) / 2);
+        const y0 = 96;
+        for (let i = 0; i < this.mats.length; i++) {
+          const cx0 = x0 + i * (cw + gap);
+          if (mx >= cx0 && mx <= cx0 + cw && my >= y0 && my <= y0 + ch) {
+            if (this.selIdx === i) this.confirmMat();
+            else this.selectMat(i);
+            break;
+          }
+        }
+      }
+    },
+    updAlign() {
+      if (!((clicked() && inArea()) || key('Space'))) return;
+      const hx = this.handleX();
+      const dx = hx - this.cx;
+      const adx = Math.abs(dx);
+      this.alignOff = dx;
+      if (adx <= 4) {
+        this.alignScore = 100;
+        sfx('woodHit');
+        burst(this.cx, 184, 14, { colors: ['#ffe08a', '#9fe07a', '#ffffff'], speed: 100, life: 0.45 });
+        floatT('Täydellinen suoristus!', this.cx, 136, '#9fe07a');
+        setLast(this, 'Suorassa!', '#9fe07a');
+      } else if (adx <= 10) {
+        this.alignScore = 75;
+        sfx('woodHit', { pitch: 0.92 });
+        burst(this.cx + dx, 184, 8, { colors: ['#ffd27a', '#c8a060'], speed: 75, life: 0.35 });
+        floatT('Hyvä kohdistus', this.cx, 136, '#ffd27a');
+        setLast(this, 'Hyvä', '#ffd27a');
+      } else {
+        this.alignScore = 45;
+        this.crooked = true;
+        addFlaw('Vino varsi', this.cx, 166);
+        sfx('hammerMiss'); shake(2);
+        floatT('Vino varsi!', this.cx, 136, '#ff6a4a');
+        setLast(this, 'Vino!', '#ff6a4a');
+      }
+      this.sub = 'wedge';
+      this.waitRelease = true;
+      this.gap = 0.45;
+      this.ring = null;
+    },
+    updWedge(dt) {
+      if (this.wedgeIdx >= this.wedgeTotal) return;
+      if (!this.ring) {
+        this.gap -= dt;
+        if (this.gap <= 0) {
+          this.ring = { t: 0, T: 0.68 - this.wedgeIdx * 0.05 };
+        }
+        return;
+      }
+      const rg = this.ring;
+      rg.t += dt;
+      const gw = 0.095 * uv('hammer');
+      if ((clicked() && inArea()) || key('Space')) this.hitWedge(rg.t - rg.T);
+      else if (rg.t > rg.T + gw + 0.09) this.hitWedge(null);
+    },
+    hitWedge(e) {
+      const G = grade(e);
+      const gw = 0.095 * uv('hammer');
+      this.ring = null;
+      this.gap = 0.42;
+      this.hitFlash = 0.28;
+      const wx = this.cx + clamp(this.alignOff, -16, 16);
+      const wy = 244 - Math.round(this.wedgeDepth * 16);
+      const cols = (this.mat && this.mat.colors) || ['#4a2e14', '#7a4e26', '#a8723c'];
+      if (G.g === 'perfect') {
+        this.wedgeQ.push(100);
+        this.wedgeDepth = Math.min(1, this.wedgeDepth + 1 / 3);
+        sfx('hammerPerfect');
+        sfx('woodHit', { vol: 0.7 });
+        shake(3);
+        burst(wx, wy, 16, { colors: ['#ffe08a', '#fff6c8', cols[2]], speed: 120, life: 0.45 });
+        floatT('Täydellinen kiilalyönti!', wx, wy - 18, '#ffe08a');
+        setLast(this, 'Täydellinen!', '#ffe08a');
+      } else if (G.g === 'good') {
+        this.wedgeQ.push(78);
+        this.wedgeDepth = Math.min(1, this.wedgeDepth + 0.28);
+        sfx('woodHit');
+        shake(2);
+        burst(wx, wy, 9, { colors: ['#ffd27a', cols[2]], speed: 85, life: 0.35 });
+        floatT('Hyvä lyönti', wx, wy - 18, '#9fe07a');
+        setLast(this, 'Hyvä', '#9fe07a');
+      } else if (G.g === 'early') {
+        this.wedgeQ.push(35);
+        this.wedgeDepth = Math.min(1, this.wedgeDepth + 0.18);
+        this.earlyN++;
+        sfx('hammerMiss');
+        shake(3);
+        burst(wx, wy, 10, { colors: [cols[1], cols[0], '#ff9a4a'], speed: 100, life: 0.4 });
+        if (!this.cracked && (e < -gw * 1.35 || this.earlyN >= 2)) {
+          this.cracked = true;
+          addFlaw('Haljennut kahva', wx, wy - 8);
+          floatT('Haljennut kahva!', wx, wy - 18, '#ff5a4a');
+          setLast(this, 'Halkesi!', '#ff5a4a');
+        } else {
+          floatT('Liian aikaisin!', wx, wy - 18, '#ff9a4a');
+          setLast(this, 'Aikaisin!', '#ff9a4a');
+        }
+      } else {
+        this.wedgeQ.push(G.g === 'miss' ? 0 : 35);
+        this.wedgeDepth = Math.min(1, this.wedgeDepth + (G.g === 'miss' ? 0.05 : 0.16));
+        this.looseN++;
+        if (!this.loose) {
+          this.loose = true;
+          addFlaw('Löysä kahva', wx, wy - 8);
+        }
+        sfx(G.g === 'miss' ? 'whoosh' : 'hammerMiss');
+        shake(1);
+        floatT(G.g === 'miss' ? 'Ohi - löysä kahva!' : 'Myöhässä - löysä!', wx, wy - 18, '#ff6a4a');
+        setLast(this, 'Löysä!', '#ff6a4a');
+      }
+      this.wedgeIdx++;
+      if (this.wedgeIdx >= this.wedgeTotal) {
+        this.endT = 0.75;
+      }
+    },
+    finish() {
+      if (this.ended) return;
+      const mat = this.mat || this.mats[0];
+      if (!F.hiltMat && mat) F.hiltMat = mat.id;
+      const wedgeAvg = this.wedgeQ.length ? avg(this.wedgeQ) : 0;
+      const score = clamp(0.30 * this.alignScore + 0.62 * wedgeAvg + 8 * num(mat && mat.beauty, 0.45), 0, 100);
+      const notes = [
+        'Kahva: ' + (mat ? mat.name : 'Tammi') + ', suoristus ' + Math.round(this.alignScore) + '%',
+        'Kiilaus ' + Math.round(wedgeAvg) + '%' + (this.cracked ? ', haljennut' : this.loose ? ', löysä' : ', tukeva kiinnitys'),
+      ];
+      sfx('whoosh');
+      endPh(this, score, notes);
+    },
+    drawPick() {
+      S.panel(58, 46, 400, 246, 'dark');
+      txt('Valitse kahvan materiaali', 258, 56, { align: 'center', scale: 2, color: '#ffe08a' });
+      txt('Rahat: ' + playerMoney() + ' mk', 258, 78, { align: 'center', color: '#c8b08a' });
+      const cw = 122, ch = 166, gap = 10;
+      const x0 = Math.round(258 - (this.mats.length * cw + (this.mats.length - 1) * gap) / 2);
+      const y0 = 96;
+      const mx = S.input.x, my = S.input.y;
+      for (let i = 0; i < this.mats.length; i++) {
+        const m = this.mats[i];
+        const cx0 = x0 + i * (cw + gap);
+        const sel = i === this.selIdx;
+        const afford = this.canAfford(m);
+        const hov = mx >= cx0 && mx <= cx0 + cw && my >= y0 && my <= y0 + ch;
+        R(cx0, y0, cw, ch, sel ? '#2a2018' : hov ? '#221a14' : '#18120e');
+        outline(cx0, y0, cw, ch, sel ? '#ffd27a' : afford ? '#4a3828' : '#5a2824');
+        txt((i + 1) + '. ' + m.name, cx0 + cw / 2, y0 + 8, { align: 'center', color: sel ? '#ffe08a' : '#e8dcc8' });
+        drawHiltHandle(cx0 + cw / 2, y0 + 28, 22, 58, m);
+        const costStr = num(m.cost, 0) <= 0 ? 'Ilmainen' : m.cost + ' mk';
+        txt(costStr, cx0 + cw / 2, y0 + 94, { align: 'center', color: !afford ? '#ff5a4a' : num(m.cost, 0) <= 0 ? '#9fe07a' : '#ffd27a' });
+        txt('Kauneus', cx0 + 8, y0 + 110, { color: '#c8b08a' });
+        S.bar(cx0 + 8, y0 + 120, cw - 16, 4, num(m.beauty, 0.5), '#ffd27a');
+        txt('Kestävyys', cx0 + 8, y0 + 130, { color: '#c8b08a' });
+        S.bar(cx0 + 8, y0 + 140, cw - 16, 4, num(m.durability, 0.7), '#9fe07a');
+        if (!afford) txt('Ei varaa', cx0 + cw / 2, y0 + 151, { align: 'center', color: '#ff5a4a' });
+        else if (sel) txt('Valittu', cx0 + cw / 2, y0 + 151, { align: 'center', color: '#9fe07a' });
+      }
+      const cur = this.mats[this.selIdx];
+      if (cur && cur.desc) txt(cur.desc, 258, 272, { align: 'center', color: '#c8b08a' });
+    },
+    drawAlign() {
+      S.panel(58, 46, 400, 246, 'dark');
+      R(64, 52, 388, 234, '#201610');
+      outline(64, 52, 388, 234, '#3e2c1e');
+      const cx = this.cx;
+      // Vihreä keskilinja
+      for (let yy = 66; yy < 276; yy += 6) R(cx, yy, 1, 3, 'rgba(127,224,122,0.75)');
+      R(cx - 4, 186, 9, 1, 'rgba(127,224,122,0.55)');
+      // Metalliterä ja ruoto
+      drawHiltBlade(cx, 146);
+      // Hiirtä seuraava kahva + sivuttaisheilunta
+      const hx = this.handleX();
+      const adx = Math.abs(hx - cx);
+      drawHiltHandle(hx, 184, 24, 78, this.mat);
+      // Kohdistusnuoli
+      const col = adx <= 4 ? '#9fe07a' : adx <= 10 ? '#ffd27a' : '#ff6a4a';
+      R(Math.round(hx), 174, 1, 8, col);
+      R(Math.round(hx) - 2, 178, 5, 1, col);
+      txt(adx <= 4 ? 'Täydellinen linja - kiinnitä!' : 'Kohdista kahva keskilinjalle', cx, 58, { align: 'center', color: col });
+      txt('Poikkeama: ' + Math.round(adx) + ' px', cx, 270, { align: 'center', color: col });
+    },
+    drawWedge() {
+      S.panel(58, 46, 400, 246, 'dark');
+      R(64, 52, 388, 234, '#201610');
+      outline(64, 52, 388, 234, '#3e2c1e');
+      const cx = this.cx;
+      const off = clamp(Math.round(this.alignOff), -16, 16);
+      const hx = cx + off;
+      drawHiltBlade(cx, 146);
+      // Kiinnitetty kahva
+      drawHiltHandle(hx, 146, 24, 78, this.mat);
+      if (this.cracked) {
+        lineDraw(hx - 4, 222, hx + 2, 200, '#180c08', 1);
+        lineDraw(hx + 2, 200, hx - 2, 182, '#180c08', 1);
+      }
+      // Kiila kahvan päässä: uppoaa lyöntien myötä
+      const protrude = Math.max(2, Math.round(22 * (1 - this.wedgeDepth)));
+      const wyTop = 224;
+      for (let dy = 0; dy < protrude; dy++) {
+        const half = Math.max(2, Math.round(3 + (dy / Math.max(1, protrude)) * 5));
+        R(hx - half, wyTop + dy, half * 2 + 1, 1, dy < 3 ? '#6a4620' : '#c89a5a');
+      }
+      R(hx - 7, wyTop + protrude - 2, 15, 2, '#ffe08a');
+      const hitY = wyTop + protrude;
+      if (this.hitFlash > 0) {
+        ringPx(hx, hitY, 8 + (0.28 - this.hitFlash) * 32, 'rgba(255,236,160,' + clamp(this.hitFlash * 3, 0, 0.9).toFixed(2) + ')', 2);
+      }
+      if (this.ring) timingRing(hx, hitY, this.ring);
+      const title = this.wedgeIdx >= this.wedgeTotal ? 'Kahva kiinnitetty!' : 'Lyö kiila pohjaan (' + (this.wedgeIdx + 1) + '/' + this.wedgeTotal + ')';
+      txt(title, cx, 58, { align: 'center', color: this.wedgeIdx >= this.wedgeTotal ? '#9fe07a' : '#ffe08a' });
+    },
+    draw() {
+      if (!this.mats) return;
+      if (this.sub === 'pick') this.drawPick();
+      else if (this.sub === 'align') this.drawAlign();
+      else this.drawWedge();
+
+      rightPanel('Kahvan kiinnitys');
+      const cur = this.mats[this.selIdx] || this.mat;
+      label('Vaihe', 64);
+      const stepStr = this.sub === 'pick' ? '1/3 Materiaali' : this.sub === 'align' ? '2/3 Suoristus' : '3/3 Kiilaus';
+      txt(stepStr, 622, 64, { align: 'right', color: '#ffe08a' });
+      S.bar(480, 74, 142, 5, this.sub === 'pick' ? 0.15 : this.sub === 'align' ? 0.5 : (0.5 + 0.5 * (this.wedgeIdx / this.wedgeTotal)), '#ffd27a');
+
+      if (this.sub === 'pick') {
+        label('Materiaali', 90);
+        for (let i = 0; i < this.mats.length; i++) {
+          const m = this.mats[i];
+          const lbl = (i + 1) + ' ' + m.name + (m.cost > 0 ? ' (' + m.cost + ')' : '');
+          if (btn('h_m' + i, 478, 102 + i * 20, 146, 17, lbl, { small: true, active: this.selIdx === i })) this.selectMat(i);
+        }
+        txt('Rahat: ' + playerMoney() + ' mk', 480, 168, { color: '#c8b08a' });
+        if (this.last && this.lastT < 1.2) txt(this.last.t, 551, 200, { align: 'center', scale: 2, color: this.last.c });
+        if (btn('h_ok', 480, 272, 142, 22, 'Kiinnitä (Enter)', { enabled: this.canAfford(cur) })) this.confirmMat();
+      } else if (this.sub === 'align') {
+        label('Materiaali', 90); txt(this.mat.name, 622, 90, { align: 'right', color: '#ffe08a' });
+        txt('Kohdista kahva', 480, 114, { color: '#c8b08a' });
+        txt('vihreälle linjalle.', 480, 124, { color: '#c8b08a' });
+        txt('<= 4 px = täydellinen', 480, 142, { color: '#9fe07a' });
+        txt('4-10 px = hyvä', 480, 152, { color: '#ffd27a' });
+        txt('> 10 px = vino varsi', 480, 162, { color: '#ff6a4a' });
+      } else {
+        label('Materiaali', 90); txt(this.mat.name, 622, 90, { align: 'right', color: '#ffe08a' });
+        label('Suoristus', 106); txt(Math.round(this.alignScore) + '%', 622, 106, { align: 'right', color: scoreCol(this.alignScore) });
+        label('Kiilalyönnit', 124); txt(this.wedgeIdx + ' / ' + this.wedgeTotal, 622, 124, { align: 'right' });
+        for (let k = 0; k < this.wedgeTotal; k++) {
+          const q = this.wedgeQ[k];
+          const c = q == null ? '#3a2a20' : q >= 95 ? '#ffe08a' : q >= 70 ? '#9fe07a' : '#ff6a4a';
+          R(480 + k * 48, 136, 44, 7, c);
+        }
+        txt('Aikaisin = halkeaa', 480, 154, { color: '#8a7a60' });
+        txt('Myöhään = löysä', 480, 164, { color: '#8a7a60' });
+        if (this.last && this.lastT < 1.3) txt(this.last.t, 551, 198, { align: 'center', scale: 2, color: this.last.c });
+      }
+    },
+  };
+
+  // =====================================================================
+  // 8. LÄMPÖSINISTYS & KIILLOTUS
+  // =====================================================================
+  const TEMPER_TARGETS = [
+    { id: 'straw',  name: 'Oljenkulta',      v: 0.38, col: '#e6c86e', desc: 'Vaalea oljenkulta (kova terä).' },
+    { id: 'violet', name: 'Violetti',        v: 0.64, col: '#8a52c8', desc: 'Syvä violetti päästösävy.' },
+    { id: 'blue',   name: 'Kuninkaansininen', v: 0.80, col: '#3a6ee0', desc: 'Loistava kuninkaansininen.' },
+  ];
+  const TEMPER_STOPS = [
+    [0.00, 212, 220, 232],
+    [0.24, 228, 214, 156],
+    [0.38, 232, 196, 92],
+    [0.50, 198, 122, 68],
+    [0.64, 138, 76, 198],
+    [0.80, 54, 108, 226],
+    [0.91, 118, 146, 182],
+    [1.00, 104, 102, 100],
+  ];
+  function temperCol(v, shade) {
+    v = clamp(v, 0, 1);
+    shade = num(shade, 1);
+    let a = TEMPER_STOPS[0], b = TEMPER_STOPS[TEMPER_STOPS.length - 1];
+    for (let i = 0; i < TEMPER_STOPS.length - 1; i++) {
+      if (v >= TEMPER_STOPS[i][0] && v <= TEMPER_STOPS[i + 1][0]) {
+        a = TEMPER_STOPS[i]; b = TEMPER_STOPS[i + 1]; break;
+      }
+    }
+    const span = Math.max(1e-4, b[0] - a[0]);
+    const f = clamp((v - a[0]) / span, 0, 1);
+    const r = Math.round(clamp(lerp(a[1], b[1], f) * shade, 0, 255));
+    const g = Math.round(clamp(lerp(a[2], b[2], f) * shade, 0, 255));
+    const bl = Math.round(clamp(lerp(a[3], b[3], f) * shade, 0, 255));
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  }
+  const POLISH_HELP = {
+    buff: ['Vedä kiillotusnahkaa hiiri pohjassa esineen pinnan yli, kunnes kaikki 10 vyöhykettä kiiltävät tasaisesti. 95% siirtää automaattisesti sinistykseen.',
+      'Hiiri pohjassa: kiillota | Enter: jatka (>= 50%) | Esc: luovu'],
+    temper: ['Valitse tavoitesävy (1/2/3), pidä hiiri tai välilyönti pohjassa kuumentaaksesi terästä hiilipannun yllä ja päästä irti tarkasti vihreässä ikkunassa.',
+      '1/2/3: sävy | Pidä hiiri / Välilyönti pohjassa -> päästä irti tavoitteessa | Esc: luovu'],
+  };
+
+  const POLISH = {
+    key: 'polish', label: 'Lämpösinistys', short: 'Sinistys', station: 'bench', needsHeat: false,
+    get help() { return POLISH_HELP[this.sub] || POLISH_HELP.buff; },
+    enter() {
+      this.ended = false; this.endT = -1;
+      F.h = Math.min(num(F.h, 0), 0.1);
+      this.sub = 'buff';
+      const si = shapeInfo();
+      const cs = clamp(Math.floor(Math.min(320 / si.W, 124 / si.H)), 5, 14);
+      const pw = si.W * cs, ph = si.H * cs;
+      const gx = Math.round(258 - pw / 2), gy = Math.round(156 - ph / 2);
+      this.L = { si, cs, gx, gy, pw, ph };
+      this.zones = new Array(10).fill(0);
+      this.lastM = null;
+      this.rubSfx = 0;
+      this.buffScore = 0;
+      this.dull = false;
+      // Temper-alivaihe
+      this.targetIdx = 2; // Kuninkaansininen oletuksena
+      this.temp = 0;
+      this.heatStarted = false;
+      this.heating = false;
+      this.heatSrc = null;
+      this.temperDone = false;
+      this.temperScore = 0;
+      this.burnt = false;
+      this.uneven = false;
+      this.waitRelease = false;
+      this.last = null; this.lastT = 9;
+    },
+    zoneAvg() { return avg(this.zones); },
+    update(dt) {
+      if (this.ended) return;
+      this.lastT += dt;
+      if (this.endT >= 0) {
+        this.endT -= dt;
+        if (this.endT < 0) this.finish();
+        return;
+      }
+      if (this.waitRelease) {
+        if (!held() && !keyHeld('Space')) this.waitRelease = false;
+        else return;
+      }
+      if (this.sub === 'buff') this.updBuff(dt);
+      else this.updTemper(dt);
+    },
+    updBuff(dt) {
+      const mx = S.input.x, my = S.input.y;
+      const prev = this.lastM;
+      this.lastM = { x: mx, y: my };
+      this.rubSfx = Math.max(0, this.rubSfx - dt);
+      const a = this.zoneAvg();
+      if (enterKey() && a >= 0.50) { this.finishBuff(); return; }
+      if (!held() || !inArea() || !prev) return;
+      const moved = Math.hypot(mx - prev.x, my - prev.y);
+      if (moved < 0.8) return;
+      const L = this.L;
+      const pad = 16;
+      const inBox = mx >= L.gx - pad && mx <= L.gx + L.pw + pad && my >= L.gy - pad && my <= L.gy + L.ph + pad;
+      if (!inBox) return;
+      const steps = Math.max(1, Math.ceil(moved / 6));
+      const gain = (moved / steps) * 0.0085;
+      let any = false;
+      for (let k = 1; k <= steps; k++) {
+        const sx = lerp(prev.x, mx, k / steps);
+        const zi = clamp(Math.floor(((sx - L.gx) / Math.max(1, L.pw)) * 10), 0, 9);
+        if (this.zones[zi] < 1) { this.zones[zi] = Math.min(1, this.zones[zi] + gain); any = true; }
+        if (zi > 0 && this.zones[zi - 1] < 1) this.zones[zi - 1] = Math.min(1, this.zones[zi - 1] + gain * 0.3);
+        if (zi < 9 && this.zones[zi + 1] < 1) this.zones[zi + 1] = Math.min(1, this.zones[zi + 1] + gain * 0.3);
+      }
+      if (any && Math.random() < dt * 28) {
+        spawn({ x: mx + rnd(-8, 8), y: my + rnd(-6, 6), vx: rnd(-20, 20), vy: rnd(-30, -8), life: rnd(0.25, 0.45), color: pick(['#ffffff', '#e8f4ff', '#fff6c8']), size: 1, gravity: 20 });
+      }
+      if (any && this.rubSfx <= 0) {
+        sfx('whoosh', { vol: 0.16, pitch: rnd(1.3, 1.6) });
+        this.rubSfx = 0.22;
+      }
+      if (this.zoneAvg() >= 0.95) this.finishBuff();
+    },
+    finishBuff() {
+      const a = this.zoneAvg();
+      const spread = Math.max(...this.zones) - Math.min(...this.zones);
+      this.buffScore = clamp(a * 100 - Math.max(0, spread - 0.25) * 40, 0, 100);
+      if (a < 0.80 || spread > 0.35) {
+        this.dull = true;
+        addFlaw('Samea pinta', 258, 156);
+        floatT('Samea pinta!', 258, 118, '#ff9a4a');
+        setLast(this, 'Samea!', '#ff9a4a');
+      } else {
+        sfx('polishSpark');
+        burst(258, 156, 22, { colors: ['#ffffff', '#e8f4ff', '#fff6c8'], speed: 120, life: 0.55, gravity: 20 });
+        floatT('Peilikiilto!', 258, 118, '#ffffff');
+        setLast(this, 'Kiiltävä!', '#9fe07a');
+      }
+      this.sub = 'temper';
+      this.waitRelease = true;
+    },
+    selectTarget(i) {
+      if (this.heatStarted || i < 0 || i >= TEMPER_TARGETS.length) return;
+      this.targetIdx = i;
+      sfx('click', { vol: 0.55 });
+    },
+    updTemper(dt) {
+      if (this.temperDone) return;
+      if (!this.heatStarted) {
+        if (key('Digit1')) this.selectTarget(0);
+        if (key('Digit2')) this.selectTarget(1);
+        if (key('Digit3')) this.selectTarget(2);
+      }
+      if (!this.heating) {
+        const sp = key('Space'), ms = clicked() && inArea();
+        if (sp || ms) {
+          this.heating = true;
+          this.heatStarted = true;
+          this.heatSrc = sp ? 'key' : 'mouse';
+        }
+        return;
+      }
+      const stillDown = this.heatSrc === 'key' ? keyHeld('Space') : held();
+      if (stillDown) {
+        this.temp = Math.min(1, this.temp + 0.20 * dt);
+        if (Math.random() < dt * 26) {
+          spawn({ x: 258 + rnd(-54, 54), y: 248 + rnd(-4, 4), vx: rnd(-12, 12), vy: rnd(-50, -18), life: rnd(0.35, 0.7), color: pick(SPARKS), size: 1, gravity: -12 });
+        }
+        if (this.temp >= 0.98) this.evalTemper();
+        return;
+      }
+      this.evalTemper();
+    },
+    evalTemper() {
+      if (this.temperDone) return;
+      this.heating = false;
+      this.temperDone = true;
+      const tgt = TEMPER_TARGETS[this.targetIdx];
+      F.polishTint = tgt.id;
+      const err = Math.abs(this.temp - tgt.v);
+      if (this.temp > 0.92) {
+        this.temperScore = 20;
+        this.burnt = true;
+        addFlaw('Palanut sinistys', 258, 150);
+        sfx('sizzle'); shake(2);
+        floatT('Palanut sinistys!', 258, 114, '#ff5a4a');
+        setLast(this, 'Palanut!', '#ff5a4a');
+      } else if (err <= 0.015) {
+        this.temperScore = 100;
+        sfx('polishSpark');
+        burst(258, 152, 26, { colors: ['#ffffff', tgt.col, '#fff6c8'], speed: 130, life: 0.65, gravity: 15 });
+        floatT('Täydellinen ' + tgt.name.toLowerCase() + '!', 258, 114, '#ffe08a');
+        setLast(this, 'Täydellinen!', '#ffe08a');
+      } else if (err <= 0.055) {
+        this.temperScore = Math.round(lerp(94, 74, (err - 0.015) / 0.04));
+        sfx('polishSpark', { vol: 0.75, pitch: 0.92 });
+        burst(258, 152, 14, { colors: ['#ffffff', tgt.col], speed: 95, life: 0.45, gravity: 20 });
+        floatT('Hyvä sävy!', 258, 114, '#9fe07a');
+        setLast(this, 'Hyvä sävy', '#9fe07a');
+      } else {
+        this.temperScore = Math.round(clamp(68 - (err - 0.055) * 260, 25, 65));
+        this.uneven = true;
+        addFlaw('Epätasainen sävy', 258, 150);
+        sfx('hammerMiss', { vol: 0.7 });
+        floatT(this.temp < tgt.v ? 'Liian vaalea sävy!' : 'Liian tumma sävy!', 258, 114, '#ff9a4a');
+        setLast(this, 'Epätasainen', '#ff9a4a');
+      }
+      this.endT = 0.85;
+    },
+    finish() {
+      if (this.ended) return;
+      const tgt = TEMPER_TARGETS[this.targetIdx] || TEMPER_TARGETS[2];
+      if (!F.polishTint) F.polishTint = tgt.id;
+      const score = clamp(0.42 * this.buffScore + 0.58 * this.temperScore, 0, 100);
+      const notes = [
+        'Kiilto ' + Math.round(this.buffScore) + '%',
+        'Sävy: ' + tgt.name + ' (' + Math.round(this.temperScore) + '%)' + (this.burnt ? ', palanut' : this.uneven ? ', epätasainen' : ''),
+      ];
+      sfx('whoosh');
+      endPh(this, score, notes);
+    },
+    drawSurface(mode) {
+      const L = this.L, si = L.si, cs = L.cs, t = num(F.t, 0);
+      const yOff = mode === 'temper' ? -14 : 0;
+      for (let y = 0; y < si.H; y++) {
+        for (let x = 0; x < si.W; x++) {
+          if (!si.has(x, y)) continue;
+          const zi = clamp(Math.floor(((x + 0.5) / si.W) * 10), 0, 9);
+          const shine = this.zones[zi];
+          const bevel = !si.has(x, y - 1) ? 1.16 : !si.has(x, y + 1) ? 0.68 : 0.96 - 0.05 * hash2(x, y);
+          let col;
+          if (mode === 'buff') {
+            const s = lerp(0.58, 1.24, shine) * bevel;
+            col = mcol(0, clamp(s, 0.35, 1.48));
+          } else {
+            const tv = clamp(this.temp + (hash2(x, y) - 0.5) * 0.025, 0, 1);
+            col = temperCol(tv, bevel * lerp(0.82, 1.06, shine));
+          }
+          const px = L.gx + x * cs, py = L.gy + y * cs + yOff;
+          R(px, py, cs, cs, col);
+          if (shine > 0.82 && !si.has(x, y - 1) && ((x + Math.floor(t * 6)) % 5 === 0)) {
+            R(px + 1, py + 1, Math.max(1, cs - 2), 1, 'rgba(255,255,255,0.75)');
+          }
+        }
+      }
+    },
+    drawBuff() {
+      S.panel(58, 46, 400, 246, 'dark');
+      R(64, 52, 388, 234, '#1b1412');
+      outline(64, 52, 388, 234, '#3a2b24');
+      this.drawSurface('buff');
+      // 10 vyöhykkeen kiiltomittari pinnan alla
+      const L = this.L, by = 248, zw = Math.floor(340 / 10), x0 = 258 - 5 * zw;
+      for (let i = 0; i < 10; i++) {
+        const z = this.zones[i];
+        const zx = x0 + i * zw;
+        R(zx + 1, by, zw - 2, 12, '#140e0c');
+        const fh = Math.round(z * 10);
+        if (fh > 0) R(zx + 2, by + 11 - fh, zw - 4, fh, z >= 0.95 ? '#ffffff' : z >= 0.7 ? '#9fe07a' : '#c8b08a');
+        outline(zx + 1, by, zw - 2, 12, '#4a382c');
+      }
+      txt('Kiillota kaikki 10 vyöhykettä kiillotusnahalla', 258, 60, { align: 'center', color: '#ffe08a' });
+      txt('Kiilto: ' + pct(this.zoneAvg()), 258, 266, { align: 'center', color: this.zoneAvg() >= 0.95 ? '#9fe07a' : '#e8dcc8' });
+      // Kiillotusnahka-kursori
+      if (F.uiOn && inArea()) {
+        const mx = S.input.x, my = S.input.y;
+        R(mx - 10, my - 6, 20, 12, held() ? '#c88a4a' : '#8a5c34');
+        R(mx - 8, my - 4, 16, 8, held() ? '#e6ad68' : '#a87444');
+        outline(mx - 10, my - 6, 20, 12, '#4a2c16');
+      }
+    },
+    drawTemper() {
+      const t = num(F.t, 0);
+      const tgt = TEMPER_TARGETS[this.targetIdx];
+      S.panel(58, 46, 400, 246, 'dark');
+      R(64, 52, 388, 234, '#181010');
+      outline(64, 52, 388, 234, '#3a2620');
+      // Pieni hiilipannu alhaalla
+      const bx = 186, by = 236, bw = 144, bh = 22;
+      R(bx - 6, by + 16, bw + 12, 8, '#2a2220');
+      R(bx, by, bw, bh, '#3c2e28');
+      outline(bx, by, bw, bh, '#5a4840');
+      const glow = this.heating ? 0.85 + 0.15 * Math.sin(t * 14) : 0.35 + 0.08 * Math.sin(t * 5);
+      for (let i = 0; i < 12; i++) {
+        const cx = bx + 8 + i * 11;
+        const c = (i + Math.floor(t * 4)) % 3 === 0 ? '#ff6a24' : '#ffaa38';
+        R(cx, by + 4, 9, 10, this.heating ? c : '#7a2814');
+      }
+      if (this.heating) {
+        R(bx + 4, by - 14, bw - 8, 16, 'rgba(255,140,40,' + (0.18 * glow).toFixed(2) + ')');
+      }
+      this.drawSurface('temper');
+
+      // Päästövärimittari
+      const mx0 = 98, my0 = 266, mw = 320, mh = 12;
+      R(mx0 - 2, my0 - 2, mw + 4, mh + 4, '#0c0806');
+      for (let px = 0; px < mw; px += 2) {
+        const v = px / mw;
+        R(mx0 + px, my0, 2, mh, temperCol(v, 1));
+      }
+      // Palaneen alueen korostus (> 0.92)
+      const burnX = mx0 + Math.round(0.92 * mw);
+      R(burnX, my0, mx0 + mw - burnX, 2, '#ff4a3a');
+      // Tavoiteikkuna (vihreä kehys)
+      const tLo = mx0 + Math.round(clamp(tgt.v - 0.015, 0, 1) * mw);
+      const tHi = mx0 + Math.round(clamp(tgt.v + 0.015, 0, 1) * mw);
+      const gLo = mx0 + Math.round(clamp(tgt.v - 0.055, 0, 1) * mw);
+      const gHi = mx0 + Math.round(clamp(tgt.v + 0.055, 0, 1) * mw);
+      outline(gLo, my0 - 2, Math.max(4, gHi - gLo), mh + 4, '#ffd27a');
+      outline(tLo, my0 - 3, Math.max(4, tHi - tLo), mh + 6, '#9fe07a');
+      // Nykyinen lämpöosoitin
+      const curX = mx0 + Math.round(clamp(this.temp, 0, 1) * mw);
+      R(curX - 1, my0 - 4, 3, mh + 8, '#ffffff');
+      const header = this.temperDone ? 'Lämpösinistys valmis!' : this.heating ? 'Kuumenee... päästä irti vihreässä!' : 'Pidä pohjassa -> ' + tgt.name;
+      txt(header, 258, 58, { align: 'center', color: this.heating ? '#ffd27a' : '#ffe08a' });
+    },
+    draw() {
+      if (!this.L) return;
+      if (this.sub === 'buff') this.drawBuff();
+      else this.drawTemper();
+
+      rightPanel('Lämpösinistys');
+      label('Vaihe', 64);
+      txt(this.sub === 'buff' ? '1/2 Kiillotus' : '2/2 Sinistys', 622, 64, { align: 'right', color: '#ffe08a' });
+      S.bar(480, 74, 142, 5, this.sub === 'buff' ? this.zoneAvg() * 0.5 : 0.5 + this.temp * 0.5, '#ffd27a');
+
+      if (this.sub === 'buff') {
+        const a = this.zoneAvg();
+        label('Kiilto', 92); txt(pct(a), 622, 92, { align: 'right', color: a >= 0.95 ? '#9fe07a' : '#e8dcc8' });
+        S.bar(480, 102, 142, 6, a, a >= 0.95 ? '#ffffff' : '#9fe07a');
+        txt('Vedä hiiri pohjassa', 480, 122, { color: '#c8b08a' });
+        txt('pinnan yli tasaisesti.', 480, 132, { color: '#c8b08a' });
+        txt('95% jatkaa autom.', 480, 148, { color: '#9fe07a' });
+        if (btn('p_next', 480, 272, 142, 22, 'Jatka (Enter)', { enabled: a >= 0.50 })) this.finishBuff();
+      } else {
+        label('Tavoitesävy', 90);
+        for (let i = 0; i < TEMPER_TARGETS.length; i++) {
+          const tg = TEMPER_TARGETS[i];
+          if (btn('p_t' + i, 478, 102 + i * 20, 146, 17, (i + 1) + ' ' + tg.name, { small: true, active: this.targetIdx === i, enabled: !this.heatStarted })) this.selectTarget(i);
+        }
+        const tgt = TEMPER_TARGETS[this.targetIdx];
+        R(480, 168, 16, 10, tgt.col);
+        outline(480, 168, 16, 10, '#ffffff');
+        txt(tgt.name, 502, 169, { color: '#ffe08a' });
+        label('Kiilto', 186); txt(Math.round(this.buffScore) + '%', 622, 186, { align: 'right', color: scoreCol(this.buffScore) });
+        txt('Pidä hiiri/Välilyönti', 480, 204, { color: '#c8b08a' });
+        txt('pohjassa ja päästä', 480, 214, { color: '#c8b08a' });
+        txt('irti vihreässä!', 480, 224, { color: '#9fe07a' });
+        if (this.last && this.lastT < 1.3) txt(this.last.t, 551, 246, { align: 'center', scale: 2, color: this.last.c });
+      }
+    },
+  };
+
+  // =====================================================================
   // Rekisteröinti
   // =====================================================================
-  const DEFS = { weld: WELD, fold: FOLD, dish: DISH, rivet: RIVET, engrave: ENGRAVE, gemset: GEMSET };
+  const DEFS = { weld: WELD, fold: FOLD, dish: DISH, rivet: RIVET, engrave: ENGRAVE, gemset: GEMSET, hilt: HILT, polish: POLISH };
   for (const k of Object.keys(DEFS)) {
     try { K.register(k, DEFS[k]); } catch (e) { warnOnce('register ' + k, e); }
   }
@@ -2536,6 +3336,8 @@
     ['Vino niitti', 5, 6], ['Lipsahtanut kaiverrus', 6, 0],
     ['Haljennut jalokivi', 14, 6], ['Vino jalokivi', 8, 4],
     ['Puuttuva jalokivi', 16, 5], ['Naarmu istutuksessa', 5, 2],
+    ['Löysä kahva', 10, 8], ['Vino varsi', 8, 5], ['Haljennut kahva', 12, 7],
+    ['Epätasainen sävy', 8, 2], ['Palanut sinistys', 12, 4], ['Samea pinta', 7, 0],
   ];
   for (const f of FLAWS) call(K.flawPenalty, f);
   const WEIGHTS = [
@@ -2545,6 +3347,8 @@
     ['rivet', 0.2, { durability: 0.45 }],
     ['engrave', 0.2, { beauty: 0.6 }],
     ['gemset', 0.30, { beauty: 1.0, durability: 0.35 }],
+    ['hilt', 0.18, { durability: 0.45, beauty: 0.55 }],
+    ['polish', 0.22, { beauty: 0.90, durability: 0.20 }],
   ];
   for (const w of WEIGHTS) call(K.scoreWeight, w);
 })();

@@ -2026,6 +2026,8 @@
         durability: clamp(Math.round(durability), 0, 100), beauty: clamp(Math.round(beauty), 0, 100),
       },
       flaws: F.flaws.slice(),
+      hiltMat: F.hiltMat,
+      polishTint: F.polishTint,
       timeSpent: Math.round(F.time),
       cost: F.cost,
     };
@@ -2058,6 +2060,7 @@
   const SHORT = {
     material: 'Metalli', heat: 'Ahjo', hammer: 'Vasara', shape: 'Muoto', quench: 'Kark.', grind: 'Hionta',
     weld: 'Hitsaus', fold: 'Taitto', dish: 'Kupu', rivet: 'Niitit', engrave: 'Kaiv.', gemset: 'Jalokivet',
+    hilt: 'Kahva', polish: 'Sinistys',
   };
   function stageLabel(ph, s, maxW) {
     const full = String(ph.label || ph.key || '?');
@@ -2247,7 +2250,7 @@
       F.sharpMean = 0.35; F.polish = 0; F.even = 1;
       F.grid = null; F.mass0 = 0; F.finalMass = null; F.cutMass = 0; F.shapeAcc = null;
       F.confirm = false; F.result = null; F.inter = null; F.sumT = 0; F.uiOn = false;
-      F.quenchMedium = null; F.ph = null;
+      F.quenchMedium = null; F.hiltMat = null; F.polishTint = null; F.ph = null;
       // hiottava esine: item.grind (vanhat) tai 'grind' uuden työn ketjussa (uudet)
       F.blade = !!F.item.grind || chainFor(null, false).indexOf('grind') >= 0;
       buildTarget();
@@ -2312,7 +2315,7 @@
         F.air = 0;
         F.bpos = Math.max(0, F.bpos - dt / 0.45);
         // Jälkilämpö: ahjosta R:llä poistuttaessa lämpö jatkaa hetken nousuaan ennen jäähtymistä
-        const coldWork = F.ph && (F.ph.key === 'engrave' || F.ph.key === 'gemset' || F.ph.key === 'rivet' || F.ph.key === 'grind');
+        const coldWork = F.ph && (F.ph.key === 'engrave' || F.ph.key === 'gemset' || F.ph.key === 'rivet' || F.ph.key === 'grind' || F.ph.key === 'hilt' || F.ph.key === 'polish');
         if (coldWork) F.heatVel = 0;
         else if (F.heatVel > 0.001) {
           F.h = clamp(F.h + F.heatVel * dt, 0, 1);

@@ -812,6 +812,23 @@
         mix(v, osc(v, 'triangle', f / 2, t0, end), 0.4, lp);
       }
     },
+    woodHit(v, t, p) {                            // pehmeä, lämmin puinen kopahdus/kiilalyönti
+      p *= rnd(0.96, 1.04);
+      const out = v.out;
+      nperc(v, out, t, 'lowpass', 720 * p, 0.8, 0.38, 0.001, 0.024);
+      nperc(v, out, t, 'bandpass', 420 * p, 1.6, 0.24, 0.001, 0.02);
+      operc(v, out, t, 'triangle', 240 * p, 95 * p, 0.045, 0.42, 0.0015, 0.045);
+      operc(v, out, t, 'sine', 160 * p, 85 * p, 0.04, 0.2, 0.002, 0.035);
+    },
+    polishSpark(v, t, p) {                        // kirkas, hienovarainen kiilto-/kimallekilahdus
+      p *= rnd(0.99, 1.01);
+      const out = v.out;
+      const notes = [1760, 2217, 2637, 3520];
+      for (let i = 0; i < notes.length; i++) {
+        operc(v, out, t + i * 0.042, 'sine', notes[i] * p, 0, 0, 0.12 - i * 0.015, 0.003, 0.18 + i * 0.02);
+      }
+      operc(v, out, t + 0.08, 'sine', 4186 * p, 0, 0, 0.05, 0.004, 0.22);
+    },
   };
 
   // uudelleenlaukaisun minimiväli samalle efektille (s)
@@ -819,7 +836,7 @@
     sizzle: 0.1, whoosh: 0.06, pickup: 0.03, coin: 0.05, error: 0.08, upgrade: 0.12, angry: 0.3,
     happy: 0.3, bell: 0.25, dayEnd: 0.8, crack: 0.1, bellows: 0.12, grind: 0.1, door: 0.3,
     scroll: 0.08, buy: 0.1, rivet: 0.04, engrave: 0.06, weld: 0.1, flux: 0.1,
-    fanfare: 0.5, gemSet: 0.04, gemCrack: 0.08, crownFail: 0.6 };
+    fanfare: 0.5, gemSet: 0.04, gemCrack: 0.08, crownFail: 0.6, woodHit: 0.045, polishSpark: 0.08 };
 
   // ---------------------------------------------------------------------------
   // Loopit: builder(v, t) rakentaa jatkuvat lähteet v.out:iin ja palauttaa tason
