@@ -890,37 +890,30 @@
   // ASIAKKAAT (mainevaatimuksen mukaisessa järjestyksessä)
   // Lisäkentät (valinnaisia): mats = materiaalit joita tyyppi todennäköisimmin vaatii
   //   (matChance-tilanteessa), favWishes = tyypin suosimat toiveet.
-  // blueprintChance = todennäköisyys, että asiakas tuo piirustuksen tuntemattomasta esineestä.
   // ---------------------------------------------------------------------------
   const CUSTOMERS = [
     { id: 'villager', name: 'Kyläläinen', minRep: 0, items: ['nails', 'horseshoe', 'shovel', 'sickle', 'key'],
       budget: 1.0, patience: 1.0, toughness: 0.25, wishChance: 0.2, matChance: 0.05, repairChance: 0.25,
-      blueprintChance: 0.06,
       names: ['Matti', 'Liisa', 'Pekka', 'Kaisa', 'Heikki', 'Anni', 'Juho', 'Elina', 'Olli', 'Marketta', 'Simo', 'Aino'],
       style: 'peasant', mats: ['iron'], favWishes: ['durable', 'fast'] },
     { id: 'farmer', name: 'Talollinen', minRep: 5, items: ['nails', 'horseshoe', 'axe', 'shovel', 'sickle', 'candle', 'cauldron'],
       budget: 1.1, patience: 0.95, toughness: 0.45, wishChance: 0.35, matChance: 0.1, repairChance: 0.3,
-      blueprintChance: 0.08,
       names: ['Antti', 'Riitta', 'Jaakko', 'Maija', 'Tuomas', 'Kerttu', 'Lauri', 'Helka', 'Martti', 'Saara'],
       style: 'farmer', mats: ['iron', 'steel'], favWishes: ['durable', 'fast', 'sharp'] },
     { id: 'merchant', name: 'Kauppias', minRep: 15, items: ['nails', 'horseshoe', 'axe', 'sword', 'key', 'hinge', 'candle', 'ring', 'dagger', 'cauldron', 'bell', 'medallion'],
       budget: 1.3, patience: 0.8, toughness: 0.7, wishChance: 0.45, matChance: 0.35, repairChance: 0.15,
-      blueprintChance: 0.15,
       names: ['Henrik', 'Margareta', 'Klaus', 'Agneta', 'Pietari', 'Brita', 'Hannu', 'Ulrika', 'Didrik', 'Gertrud'],
       style: 'merchant', mats: ['bronze', 'steel', 'silver', 'whitebronze'], favWishes: ['beautiful', 'fast', 'light'] },
     { id: 'guard', name: 'Vartija', minRep: 30, items: ['horseshoe', 'axe', 'sword', 'spear', 'mace', 'helmet', 'mail', 'dagger'],
       budget: 1.25, patience: 0.75, toughness: 0.45, wishChance: 0.5, matChance: 0.3, repairChance: 0.35,
-      blueprintChance: 0.08,
       names: ['Erkki', 'Sigfrid', 'Mikko', 'Ragnar', 'Jussi', 'Eino', 'Sven', 'Kustaa'],
       style: 'guard', mats: ['steel', 'iron'], favWishes: ['durable', 'sharp'] },
     { id: 'knight', name: 'Ritari', minRep: 50, items: ['sword', 'axe', 'horseshoe', 'helmet', 'mail', 'spurs', 'knightsword', 'waraxe', 'tourneyhelm', 'medallion'],
       budget: 1.6, patience: 0.7, toughness: 0.35, wishChance: 0.65, matChance: 0.5, repairChance: 0.3,
-      blueprintChance: 0.12,
       names: ['Herra Arvid', 'Herra Torkel', 'Herra Knut', 'Herra Sten', 'Herra Måns', 'Herra Bo', 'Herra Bengt'],
       style: 'knight', mats: ['steel', 'silver', 'damascus'], favWishes: ['sharp', 'durable', 'light'] },
     { id: 'noble', name: 'Aatelinen', minRep: 75, items: ['sword', 'axe', 'horseshoe', 'ring', 'spurs', 'knightsword', 'tourneyhelm', 'candle', 'bell', 'medallion', 'candelabra'],
       budget: 2.1, patience: 0.6, toughness: 0.3, wishChance: 0.8, matChance: 0.7, repairChance: 0.1,
-      blueprintChance: 0.14,
       names: ['Kreivi Ulfsson', 'Kreivitär Elin', 'Vapaaherra Gyllen', 'Herttuatar Sofia', 'Paroni Leijona', 'Kreivi Hornsköld'],
       style: 'noble', mats: ['silver', 'bronze', 'steel', 'damascus', 'whitebronze'], favWishes: ['beautiful', 'light', 'sharp'] },
   ];

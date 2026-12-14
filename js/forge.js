@@ -856,10 +856,9 @@
       const ox = 420, oy = 40;
       S.panel(ox, oy, 212, 120, 'paper');
       const dk = { color: '#2a1a10', shadow: false };
-      if (F.order.blueprint && !F.repair) txt('Asiakkaan piirustus', ox + 10, oy + 9, { color: '#1a5a8a', shadow: false });
-      else txt(F.repair ? 'KORJAUS' : 'TILAUS', ox + 10, oy + 9, { color: '#7a4a24', shadow: false });
+      txt(F.repair ? 'KORJAUS' : 'TILAUS', ox + 10, oy + 9, { color: '#7a4a24', shadow: false });
       const cn = F.order.customer && F.order.customer.name;
-      if (cn && !(F.order.blueprint && !F.repair && S.textWidth(String(cn)) > 72)) txt(cn, ox + 202, oy + 9, { align: 'right', color: '#7a4a24', shadow: false });
+      if (cn) txt(cn, ox + 202, oy + 9, { align: 'right', color: '#7a4a24', shadow: false });
       txt(F.item.name || F.itemId, ox + 10, oy + 21, Object.assign({ scale: 2 }, dk));
       drawItemSafe(null, ox + 172, oy + 42, { scale: 1 });
       const req = F.reqMat ? normMat(MATS()[F.reqMat]).name : 'vapaa valinta';

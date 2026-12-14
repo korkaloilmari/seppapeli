@@ -920,7 +920,7 @@ window.S = window.S || {};
     S.input.y = Math.floor((e.clientY - r.top) * S.H / r.height);
   }
 
-  const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace', 'F9', 'Backquote']);
+  const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace']);
 
   function bindInput() {
     const cv = S.cv;
@@ -957,7 +957,7 @@ window.S = window.S || {};
       if (PREVENT_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
       unlockAudio(false);
-      if (e.code === 'F9' || e.code === 'Backquote') {
+      if (e.key === '§') {
         e.preventDefault();
         S.devOpen = !S.devOpen;
         ui.activeId = null;
@@ -1053,7 +1053,7 @@ window.S = window.S || {};
   }
 
   // ---------------------------------------------------------------------------
-  // Dev Mode -paneeli (F9 / Backquote)
+  // Dev Mode -paneeli (§)
   // ---------------------------------------------------------------------------
   function ensureDevState() {
     if (!S.state || typeof S.state !== 'object') S.state = S.newState();
@@ -1258,7 +1258,7 @@ window.S = window.S || {};
       const ok = S.save && S.save.write ? S.save.write() : false;
       S.floatText(ok ? 'Tallennettu!' : 'Tallennus epäonnistui', S.W / 2, yBot - 6, ok ? '#9be36a' : '#ff8070');
     }
-    if (S.button('dev_close', px + 438, yBot, 88, 24, 'Sulje (F9)')) {
+    if (S.button('dev_close', px + 438, yBot, 88, 24, 'Sulje (§)')) {
       S.devOpen = false;
       ui.activeId = null;
       clearFrameInput();

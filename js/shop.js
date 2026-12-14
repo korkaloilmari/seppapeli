@@ -546,17 +546,9 @@
     }
 
     const mats = unlockedMats();
-    // Piirustustilaus: asiakas tuo piirustuksen esineestä, jota ei vielä osata
-    let blueprint = false;
-    const bpChance = typeof type.blueprintChance === 'number' ? type.blueprintChance : 0;
-    if (bpChance > 0 && Math.random() < bpChance) {
-      const bp = pickBlueprint(type, rep);
-      // rahalukko: jos materiaaleihin ei ole varaa, tavallinen tilaus/korjaus voittaa
-      if (bp && (S.state.money || 0) >= minJobCost({ item: bp, material: null })) { itemId = bp; blueprint = true; }
-    }
     const item = itemObj(itemId);
     const repCh = clamp((type.repairChance || 0) + (ev && ev.repairChanceAdd ? ev.repairChanceAdd : 0), 0, 0.8);
-    const repair = !blueprint && Math.random() < repCh;
+    const repair = Math.random() < repCh;
     let material = null;
     if (repair) material = mats.length ? S.pick(mats).id : 'iron';
     else if (mats.length && Math.random() < (type.matChance || 0)) {
@@ -587,15 +579,8 @@
     const look = hasSpr('makeLook') ? safe(() => S.spr.makeLook(type.style || 'peasant', { gender }), null) : null;
     const customer = { typeId: type.id, type, name, look, patience: 1, mood: 'neutral', warned: false };
     const o = { id: ++sh.seq, customer, item: itemId, material, wish, repair, budget: type.budget || 1 };
-    if (blueprint) {
-      o.blueprint = true;
-      // kallis materiaalivaatimus ei saa kääntää piirustusta korjaukseksi: luovutaan vaatimuksesta
-      if (o.material && (S.state.money || 0) < minJobCost(o)) o.material = null;
-      // varmistus: jos rahat eivät silti riitä, tavallinen tilaus ja normaali korjauslogiikka
-      if ((S.state.money || 0) < minJobCost(o)) { o.blueprint = false; o.item = S.pick(items); o.wish = null; }
-    }
     // Rahalukko: jos uuden työn materiaaleihin ei ole varaa, tilauksesta tulee korjaus (ei kuluja)
-    if (!o.repair && !o.blueprint && (S.state.money || 0) < minJobCost(o)) {
+    if (!o.repair && (S.state.money || 0) < minJobCost(o)) {
       o.repair = true;
       if (!o.material) o.material = mats.length ? S.pick(mats).id : 'iron';
     }
@@ -625,23 +610,6 @@
     return c * umin;
   }
 
-  // Piirustustilauksen esine: tuntematon esine, jonka resepti on lähes maineen ulottuvilla.
-  // Painotus: source 'blueprint' ×4, asiakastyypin oma esine ×2.
-  // Ensisijaisesti asiakastyypin omat esineet; muut vain jos omia ei ole, ja silloin vain tyypille sopivista ryhmistä.
-  const BP_GROUPS = { villager: ['arki', 'koriste'], farmer: ['arki', 'koriste'], merchant: ['arki', 'koriste', 'ase'] };
-  function pickBlueprint(type, rep) {
-    const ITEMS = D().ITEMS || {};
-    const own = Array.isArray(type.items) ? type.items : [];
-    const cands = recipeList().filter((r) => r.kind === 'item' && ITEMS[r.id] && !ITEMS[r.id].royalOnly && !ITEMS[r.id].specialOnly && r.source !== 'king' && !knows(r.id) && r.minRep <= rep + 10);
-    let pool = cands.filter((r) => own.indexOf(r.id) >= 0);
-    if (!pool.length) {
-      const groups = BP_GROUPS[type.id];   // vartija, ritari, aatelinen (ja tuntemattomat): kaikki ryhmät
-      pool = groups ? cands.filter((r) => groups.indexOf(r.group) >= 0) : cands;
-    }
-    if (!pool.length) return null;
-    return weightedPick(pool, pool.map((r) => (r.source === 'blueprint' ? 4 : 1))).id;
-  }
-
   function orderSpeech(o) {
     const it = itemObj(o.item);
     const vars = orderVars(o);
@@ -658,8 +626,7 @@
     } else {
       const ob = D().LINES && D().LINES.orderBy;
       const byType = ob && Array.isArray(ob[o.customer.typeId]) ? ob[o.customer.typeId].filter((s) => typeof s === 'string' && s) : [];
-      let s = byType.length ? S.pick(byType) : L('order', ['Tarvitsisin {item}.']);
-      if (o.blueprint) s = L('blueprint', ['Toin mukanani piirustuksen. Osaisitteko takoa {item}?', 'Katsokaa tätä piirustusta: tarvitsisin {item}.']);
+      const s = byType.length ? S.pick(byType) : L('order', ['Tarvitsisin {item}.']);
       parts.push(fmt(s, vars));
       if (o.material) parts.push(fmt(L('orderMat', ['Sen pitää olla {material}.']), vars));
     }
@@ -919,24 +886,6 @@
     else if (ev && ev.repLowPenalty && q < 50) { d += ev.repLowPenalty; repWhy = 'tarkastus'; }
     if (d) addRep(d, repWhy);
     if (o.wish && wsc >= 0.6) addRep(1, 'toive');
-
-    // Piirustus: onnistunut työ opettaa reseptin
-    if (o.blueprint) {
-      sh.hag.bpLearned = false;
-      if (q >= 60 && learn(o.item)) {
-        sh.hag.bpLearned = true;
-        say(fmt(L('learned', ['Pidä piirustus, en tarvitse sitä enää. Nyt osaat takoa: {item}.']), Object.assign({}, vars, { item: it.name })), true);
-        sh.learnLine = learnedLine(it.name);
-        sh.learnT = LEARN_SHOW;
-        sfx('upgrade');
-        S.shake(2);
-        if (S.fx) {
-          S.fx.burst(S.W / 2, 312, 30, { color: COL.gold, life: 1.1, gravity: 90 });
-          S.fx.burst(S.W / 2, 312, 14, { color: '#fff2b0', life: 0.7, gravity: 60 });
-        }
-        safeSave();
-      }
-    }
 
     sh.phase = 'deliver';
     sh.itemT = 0;
@@ -2718,17 +2667,12 @@
     const it = itemObj(o.item);
     const m = matObj(o.material);
     S.panel(x, y, w, hgt, 'wood');
-    S.text(o.repair ? 'KORJAUS' : o.blueprint ? 'PIIRUSTUSTILAUS' : 'TILAUS', x + w / 2, y + 8, { align: 'center', color: COL.gold });
+    S.text(o.repair ? 'KORJAUS' : 'TILAUS', x + w / 2, y + 8, { align: 'center', color: COL.gold });
     // kuvalaatikko 76 px: korkein esine (kirves 36 px) mahtuu scale 2:lla eikä peitä otsikkoa
     S.rect(x + 10, y + 20, w - 20, 76, '#1e130b');
     S.rect(x + 10, y + 20, w - 20, 1, '#120a05');
     const isc = itemH(o.item) * 2 <= 72 && itemW(o.item) * 2 <= w - 24 ? 2 : 1;
     drawItem(ctx, o.item, o.material || 'iron', x + w / 2, y + 58, { scale: isc, quality: o.repair ? 45 : 90, damaged: !!o.repair });
-    if (o.blueprint) {
-      icon(ctx, 'scroll', x + 14, y + 24);
-      // oikea reuna kuvalaatikon reunaan: leveinkin 2x-kuva (rengaspanssari 80 px, x + 66..145) jää vasemmalle
-      S.text('Piirustus', x + w - 11, y + 24, { align: 'right', color: COL.gold });
-    }
     S.text(it.name, x + w / 2, y + 102, { align: 'center', color: COL.light, scale: 2 });
 
     const rx = x + 10, rw = w - 20;
@@ -2741,8 +2685,7 @@
       S.text('Salainen: ' + wishLabel(o.secretWish), rx, ry, { color: COL.gold });
       ry += step;
     }
-    if (o.blueprint) row('Työ:', 'Piirustus (laatu 60+)', rx, ry, rw, COL.gold);
-    else row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw);
+    row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw);
     ry += step;
     const r = estimateRange(o);
     row('Hinta-arvio:', r[0] + '-' + money(r[1]), rx, ry, rw, COL.gold);
@@ -3162,10 +3105,6 @@
     if (o.repair) row('Työ:', 'korjaus', rx, ry, rw);
     else if (o.material) row('Metalli:', h.wrongMat ? 'väärä!' : 'oikea', rx, ry, rw, h.wrongMat ? COL.red : COL.green);
     else { const m = matObj(h.mat); row('Metalli:', m ? m.name : '-', rx, ry, rw); }
-    if (o.blueprint) {
-      ry += 12;
-      row('Piirustus:', h.bpLearned ? 'resepti opittu!' : h.q >= 60 ? 'jo osattu' : 'ei opittu (alle 60)', rx, ry, rw, h.bpLearned ? COL.green : h.q >= 60 ? COL.muted : COL.red);
-    }
     if (h.secretBonus && o.secretWish) {
       ry += 12;
       row('Salainen:', wishLabel(o.secretWish) + ' +18 %', rx, ry, rw, COL.gold);
@@ -3175,7 +3114,7 @@
 
   function drawDealPanel(ctx, o, h, interactive) {
     const x = CARD_X, y = CARD_Y, w = CARD_W;
-    const hgt = (o.blueprint && h.secretBonus) ? CARD_H + 12 : CARD_H;
+    const hgt = CARD_H;
     S.panel(x, y, w, hgt, 'wood');
     const head = sh.phase === 'deliver' ? 'LUOVUTUS' : 'TINKIMINEN';
     S.text(head, x + w / 2, y + 8, { align: 'center', color: COL.gold });
