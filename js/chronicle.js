@@ -389,7 +389,7 @@ window.S = window.S || {};
   if (typeof S.setScene === 'function') {
     const origSetScene = S.setScene;
     S.setScene = function wrappedSetScene(name, params) {
-      if (name === 'forge' && params && typeof params.onDone === 'function') {
+      if (name === 'forge' && params && typeof params.onDone === 'function' && !(params.order && params.order.devTest)) {
         const origOnDone = params.onDone;
         params = Object.assign({}, params, {
           onDone: (res) => {

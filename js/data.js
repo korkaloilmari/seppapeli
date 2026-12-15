@@ -115,8 +115,8 @@
       desc: 'Kuninkaallisen puhdasta kultaa. Kuumenee hetkessä ja sulaa varomattoman käsiin.',
       weld: 0.46,                         // 0.04 alle palamisrajan!
       extraStages: null,
-      recipe: { price: 0, minRep: 60, source: 'king',
-        desc: 'Kuninkaan hovista opittu kullantaonnan taito.' },
+      recipe: { price: 550, minRep: 60, source: 'merchant',
+        desc: 'Kuninkaallisen puhdasta kultaa. Harvinainen kullantaonnan oppi kauppiaalta.' },
     },
   };
 
@@ -140,7 +140,7 @@
   // time: perustyöaika SEKUNTEINA todellista aikaa (käytetään wishScore 'fast' -kaavassa
   //   suoraan result.timeSpentin kanssa).
   // group:    'arki' | 'ase' | 'varuste' | 'koriste'
-  // recipe:   null = tunnettu alusta; muuten { price, minRep, source: 'shop'|'merchant'|'blueprint', desc }
+  // recipe:   null = tunnettu alusta; muuten { price, minRep, source: 'shop'|'merchant', desc }
   // stages:   null = vanha ketju (heat, hammer, shape, quench [+ grind]); muuten täsmällinen
   //           ketju ilman materiaalivaihetta (ks. stagesFor)
   // masterOf: null tai vanhan esineen id, jonka mestariversio tämä on
@@ -589,7 +589,9 @@
       units: { min: 2, max: 4, ideal: 3 }, hits: 14, grind: true, time: 145,
       shape: SHAPE_AXE, edge: rightEdge(SHAPE_AXE),
       wishes: ['sharp', 'durable', 'light', 'beautiful', 'fast'],
-      group: 'arki', recipe: null, stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
+      group: 'arki', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
+      recipe: { price: 65, minRep: 8, source: 'shop',
+        desc: 'Tukeva kirves halkojen tekoon ja metsätöihin. Terä hiotaan ja varustetaan kahvalla.' },
     },
     sword: {
       id: 'sword', name: 'Miekka', part: 'miekan', gen: 'miekan',
@@ -597,7 +599,9 @@
       units: { min: 3, max: 6, ideal: 4 }, hits: 20, grind: true, time: 195,
       shape: SHAPE_SWORD, edge: bladeEdges(SHAPE_SWORD, 12),
       wishes: ['sharp', 'light', 'beautiful', 'durable', 'fast'],
-      group: 'ase', recipe: null, stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
+      group: 'ase', stages: ['heat', 'hammer', 'shape', 'quench', 'grind', 'hilt'], masterOf: null,
+      recipe: { price: 180, minRep: 25, source: 'shop',
+        desc: 'Pitkä kaksiteräinen miekka vartijoille ja ritareille. Vaatii hyvän karkaisun ja hionnan.' },
     },
 
     // --- Arkiset työkalut ---
@@ -696,8 +700,8 @@
       shape: SHAPE_HINGE, edge: null,
       wishes: ['beautiful', 'durable', 'fast'],
       group: 'koriste', stages: ['heat', 'hammer', 'shape', 'rivet', 'engrave'], masterOf: null,
-      recipe: { price: 150, minRep: 25, source: 'blueprint',
-        desc: 'Liljapäinen saranaraudoitus kirkon tai kartanon oveen. Opitaan asiakkaan piirustuksesta.' },
+      recipe: { price: 150, minRep: 25, source: 'shop',
+        desc: 'Liljapäinen saranaraudoitus kirkon tai kartanon oveen.' },
     },
     medallion: {
       id: 'medallion', name: 'Riipus', part: 'riipuksen', gen: 'riipuksen',
@@ -706,7 +710,7 @@
       shape: SHAPE_MEDALLION, edge: null,
       wishes: ['beautiful', 'light'],
       group: 'koriste', stages: ['heat', 'cast', 'engrave', 'polish'], masterOf: null,
-      recipe: { price: 110, minRep: 20, source: 'blueprint',
+      recipe: { price: 110, minRep: 20, source: 'shop',
         desc: 'Hienostunut valettu ja kaiverrettu kaulariipus.' },
     },
     bell: {
@@ -726,8 +730,8 @@
       shape: SHAPE_RING, edge: null,
       wishes: ['beautiful', 'light', 'fast'],
       group: 'koriste', stages: ['heat', 'cast', 'engrave'], masterOf: null,
-      recipe: { price: 220, minRep: 50, source: 'blueprint',
-        desc: 'Sinettisormus hienolle sormelle. Pieni, mutta kaiverrus näkyy kauas. Opitaan piirustuksesta.' },
+      recipe: { price: 220, minRep: 50, source: 'shop',
+        desc: 'Sinettisormus hienolle sormelle. Pieni, mutta kaiverrus näkyy kauas.' },
     },
 
     // --- Varusteet ---
@@ -758,8 +762,8 @@
       shape: SHAPE_SPURS, edge: null,
       wishes: ['beautiful', 'light', 'durable', 'fast'],
       group: 'varuste', stages: ['heat', 'hammer', 'shape', 'engrave', 'polish'], masterOf: null,
-      recipe: { price: 200, minRep: 45, source: 'blueprint',
-        desc: 'Ratsastajan kannukset tähtipyörällä. Ritarit ovat niistä tarkkoja. Opitaan piirustuksesta.' },
+      recipe: { price: 200, minRep: 45, source: 'shop',
+        desc: 'Ratsastajan kannukset tähtipyörällä. Ritarit ovat niistä tarkkoja.' },
     },
 
     // --- Mestariversiot ---
@@ -1319,22 +1323,7 @@
       'Kapakasta kuuluu laulua. Ansaittu lepo.',
     ],
 
-    // --- Laajennus 2: piirustukset ja kiertelevä kauppias ---
-    blueprint: [
-      'Toin piirustuksen. Osaisitko takoa tämän mukaan {item}?',
-      'Katso tätä piirrosta. Juuri tämän mukaan tarvitsisin {item}.',
-      'Isoisäni piirsi tämän aikoinaan. Saisitko tehtyä siitä {item}?',
-      'Tässä on kaavio, sain sen etelän sepältä. Takoisitko minulle {item}?',
-      'En tiedä, osaatko, mutta tässä on piirustus. Haluaisin {item}.',
-      'Piirsin tämän itse kynttilän valossa. Tee minulle {item}, ole hyvä.',
-    ],
-    learned: [
-      'Pidä piirustus, en tarvitse sitä enää. Nyt osaat takoa: {item}.',
-      'Opit sen nopeasti! Tästä lähtien pajastasi saa: {item}.',
-      'Tuo piirros jää sinulle. Uusi taito: {item}.',
-      'Näyttää siltä, että taito tarttui. Muista tämä: {item}.',
-      'Hyvä! Kerron kaikille, että täältä saa nyt: {item}.',
-    ],
+    // --- Laajennus 2: kiertelevä kauppias ---
     merchantGreet: [
       'Terve, seppä! Kiertelevä kauppias, tieltä tullut ja tielle menossa.',
       'Päivää päivää! Tuon tietoa kaukaisista pajoista, hyvään hintaan tietysti.',
@@ -1398,96 +1387,8 @@
       ],
     },
 
-    // --- Laajennus 7: tilauskeskustelu ja taktinen myyntipuhe ---
+    // --- Laajennus 7: taktinen myyntipuhe ---
     talk: {
-      purpose: {
-        light: [
-          'Kannan tätä mukanani pitkät päivät, kevyt olisi kullanarvoinen.',
-          'Lähden pitkälle taipaleelle. Jos tämä painaa liikaa, selkäni katkeaa.',
-          'Tarvitsen ketterän kalun aamusta iltaan - keveys ratkaisee kaiken.',
-          'Käteni väsyy jo ajatuksesta. Tee siitä niin kevyt kuin taidat!',
-        ],
-        sharp: [
-          'Lähden susimetsään - terän on leikattava kerralla!',
-          'Tällä ei saa jäädä sahaamaan. Haluan terän, joka puraisee heti.',
-          'Edellinen työkalu oli tylsä kuin kapakan puulusikka. Nyt tarvitaan terävyyttä!',
-          'Metsänreunassa ei ole varaa toiseen iskuun. Hio tämä huipputeräväksi.',
-        ],
-        durable: [
-          'Tämä joutuu kovaan käyttöön, kestävyys on kaikkein tärkeintä.',
-          'Kivikko ja pakkanen eivät armoa tunne. Lujaa tekoa sen olla pitää.',
-          'Meidän suvussa kalut periytyvät isältä pojalle - tee kestävä!',
-          'En halua palata ensi kuussa korjauttamaan. Kestävyys ennen kaikkea.',
-        ],
-        beautiful: [
-          'Tulee juhlapöytään ja vieraiden nähtäväksi - kauneus ratkaisee.',
-          'Aion esitellä tätä markkinoilla. Kiilto ja siisti muoto ovat pääasia.',
-          'Pitäjän hienoin väki katsoo tätä tarkkaan. Tee siitä oikea katseenvangitsija.',
-          'Tämä menee lahjaksi tärkeälle ihmiselle - kauneudesta en tingi.',
-        ],
-        fast: [
-          'Kärryt odottavat jo portilla, kiire on kova!',
-          'Päivänvalo karkaa ja matkaa on vielä peninkulma. Tee niin ripeästi kuin voit!',
-          'Hevoseni potkii jo maata ulkona. Mitä nopeammin valmis, sen parempi.',
-          'Aikaa ei ole tuhlattavaksi - kiire painaa päälle!',
-        ],
-        none: [
-          'Ihan arkikäyttöön vain, peruslaatu riittää.',
-          'Tavalliseen päivän askareeseen. Ei mitään erikoisia koukeroita.',
-          'Kunhan toimii niin kuin pitääkin, olen tyytyväinen.',
-          'Ei mitään ihmeellistä tarvetta - kunnollinen perusjälki riittää mainiosti.',
-        ],
-      },
-      budget: {
-        high: [
-          'Rahasta ei ole pulaa, jos työ on mestarillista.',
-          'Kukkaroni on painava tänään. Hyvästä jäljestä maksan avokätisesti.',
-          'Älä säästele vaivaa - kultaa ja hopeaa löytyy, kunhan laatu vakuuttaa.',
-          'En katso markkoja, kun haen parasta. Tee kunnolla, niin palkitsen hyvin.',
-        ],
-        mid: [
-          'Maksan reilun hinnan kunnon työstä.',
-          'Kohtuullinen kukkaro, kohtuullinen hinta. Eiköhän me sopuun päästä.',
-          'En ole rikas mutta en rutiköyhä. Rehellinen hinta rehellisestä työstä.',
-          'Kyllä tästä kunnon palkkio irtoaa, kunhan et pyydä kuuta taivaalta.',
-        ],
-        low: [
-          'Pussi on ohut, joten pidä kulut kurissa.',
-          'Kylmä talvi söi säästöt. Jokainen markka on laskettu tarkkaan.',
-          'Ei ole paljoa varaa tuhlata, seppä. Yksinkertainen ja edullinen riittää.',
-          'Kukkaroni kaikuu tyhjyyttään, joten älä odota ihmeitä hinnassa.',
-        ],
-      },
-      rumor: {
-        general: [
-          'Kuulin kapakassa, että myllärin aasi söi voudin verokirjan. Koko kylä nauroi!',
-          'Suden jälkiä näkyi taas metsänlaidassa. Vartijat teroittavat keihäitään.',
-          'Leipuri poltti aamulla kolme uunillista leipää, mutta syytti tuulta.',
-          'Naapurikylän seppä kuulemma taivutti hevosenkengän vahingossa solmuun.',
-          'Kaivolla puhuttiin, että kevät tulee tänä vuonna etuajassa - tai sitten myöhässä.',
-          'Majatalon isäntä laimensi olutta taas. Kohta juodaan pelkkää kaivovettä.',
-          'Torilla kierteli eilen silmänkääntäjä, joka kadotti kahden kauppiaan kukkarot.',
-          'Kirkonkello kumahti yöllä itsestään. Pappi sanoo tuuleksi, mummot kummitukseksi.',
-        ],
-        merchant: [
-          'Maantiellä näkyi jo kiertelevän kauppiaan kärry! Huomenna lienee taas harvinaisia oppeja tarjolla.',
-          'Kuulin torilla, että se kiertelevä kauppias saapuu huomenna kylään uusien kääröjensä kanssa.',
-          'Kauppiaan hevonen tunnistettiin jo majatalon tallissa - huomenna hän kolkuttaa pajaasi.',
-          'Huomenna kannattaa pitää kukkaro valmiina: kiertelevä kauppias tuo kuulemma uusia reseptejä!',
-        ],
-        special: [
-          'Kylällä supistaan, että huomenna pajaan saapuu arvovaltainen erikoisvieras vaativalle asialle.',
-          'Majatalossa liikkui huhu tärkeästä matkalaisesta, joka etsii huomenna seudun taitavinta seppää.',
-          'Huomenna ei ole tavallinen päivä - kuulin, että erikoinen tilaus on jo matkalla pajaasi.',
-          'Pidä ahjo kuumana huomisaamuna! Kylän porteilla puhuttiin merkittävästä vieraasta.',
-        ],
-        king: [
-          'Koko kylä kuhisee! Kuninkaan airuet ratsastivat ohi - itse majesteetti saapuu pajaasi huomenna!',
-          'Oletko kuullut? Huomenna itse kuningas astuu pajasi kynnyksen yli suuren tehtävän kanssa!',
-          'Linnasta tuli sana: huomenna kuningas koettelee taitojasi. Tästä puhutaan vuosisatoja!',
-          'Kiillota alasin ja lakaise lattia, seppä - huomenna vieraaksesi saapuu itse kuningas!',
-        ],
-      },
       pitch: {
         craftOk: [
           'Totta puhut - katso tätä viimeistelyä! Maksan mielelläni hieman enemmän.',
@@ -1613,7 +1514,7 @@
   // S.state.recipes = taulukko tunnettuja item- ja materiaali-id:itä.
   // Vanhassa tallennuksessa kenttä voi puuttua -> käytetään oletuslistaa.
   // ---------------------------------------------------------------------------
-  const DEFAULT_RECIPES = ['nails', 'horseshoe', 'axe', 'sword', 'iron', 'steel', 'bronze', 'silver'];
+  const DEFAULT_RECIPES = ['nails', 'horseshoe', 'iron', 'steel', 'bronze', 'silver'];
 
   // Vaiheiden suomenkieliset nimet (esim. reseptikaupan "takomisvaiheet lyhyesti").
   const STAGE_NAMES = {
@@ -1681,7 +1582,7 @@
     const out = [];
     for (const id of Object.keys(ITEMS)) {
       const it = ITEMS[id];
-      if (!it || !it.recipe) continue;
+      if (!it || !it.recipe || it.royalOnly || it.specialOnly) continue;
       const r = it.recipe;
       out.push({ id, kind: 'item', name: it.name, price: r.price || 0, minRep: r.minRep || 0,
         source: r.source || 'shop', desc: r.desc || '', group: it.group || 'arki' });

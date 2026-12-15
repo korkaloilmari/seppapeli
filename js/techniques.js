@@ -1971,33 +1971,64 @@
       }
       const deep = mcol(F.h, 0.42), mid = mcol(F.h, 0.62), hl = mcol(F.h, 1.4);
       const off = Math.floor(t * 6);
+      // 1. Tumma taustakehys kaikille kaivertamattomille ohjeviivoille (erottuu myös kullalla ja hopealla)
       for (const st of this.strokes) {
         for (let i = st.a; i < st.b; i++) {
           const p = this.pts[i], q = i + 1 < st.b ? this.pts[i + 1] : null;
-          if (p.cut) {
-            const z = p.z, col = z === 'fast' ? mid : deep, sz = z === 'slow' ? 2 : 1;
-            if (q && q.cut) { if (z !== 'fast') lineDraw(p.x + 1, p.y + 1, q.x + 1, q.y + 1, hl); lineDraw(p.x, p.y, q.x, q.y, col, sz); }
-            else R(p.x, p.y, sz, sz, col);
-          } else if ((i + off) % 3 !== 0) {
-            R(p.x + 1, p.y + 1, 1, 1, '#3a2414');
-            R(p.x, p.y, 1, 1, '#ffe08a');
+          if (p.cut) continue;
+          if (q && !q.cut) lineDraw(p.x - 1, p.y - 1, q.x - 1, q.y - 1, 'rgba(14,10,8,0.88)', 4);
+          else R(p.x - 1, p.y - 1, 4, 4, 'rgba(14,10,8,0.88)');
+        }
+      }
+      // 2. Jatkuva sinertävä pohjaviiva + kirkas liikkuva korostusviiva (kaivertamattomat kohdat)
+      const guideBright = Math.sin(t * 5) > 0 ? '#9efaff' : '#64e8ff';
+      for (const st of this.strokes) {
+        for (let i = st.a; i < st.b; i++) {
+          const p = this.pts[i], q = i + 1 < st.b ? this.pts[i + 1] : null;
+          if (p.cut) continue;
+          if (q && !q.cut) {
+            lineDraw(p.x, p.y, q.x, q.y, '#2098b8', 2);
+            if ((i + off) % 4 !== 0) lineDraw(p.x, p.y, q.x, q.y, guideBright, 2);
+          } else {
+            R(p.x, p.y, 2, 2, guideBright);
           }
+        }
+      }
+      // 3. Valmiiksi kaiverrettu ura päälle
+      for (const st of this.strokes) {
+        for (let i = st.a; i < st.b; i++) {
+          const p = this.pts[i], q = i + 1 < st.b ? this.pts[i + 1] : null;
+          if (!p.cut) continue;
+          const z = p.z, col = z === 'fast' ? mid : deep, sz = z === 'slow' ? 2 : 1;
+          if (q && q.cut) { if (z !== 'fast') lineDraw(p.x + 1, p.y + 1, q.x + 1, q.y + 1, hl); lineDraw(p.x, p.y, q.x, q.y, col, sz); }
+          else R(p.x, p.y, sz, sz, col);
         }
       }
       // aloituskohdat: kunkin viivan ensimmäinen kaivertamaton piste
       if (F.uiOn && !held()) {
         for (const st of this.strokes) {
           for (let i = st.a; i < st.b; i++) {
-            if (!this.pts[i].cut) { ringPx(this.pts[i].x, this.pts[i].y, 4 + Math.sin(t * 6) * 0.8, 'rgba(255,224,138,0.6)', 1, 4); break; }
+            if (!this.pts[i].cut) {
+              const px = this.pts[i].x, py = this.pts[i].y;
+              const rr = 5 + Math.sin(t * 6) * 1.1;
+              ringPx(px, py, rr + 1, 'rgba(14,10,8,0.85)', 2, 5);
+              ringPx(px, py, rr, '#8cf8ff', 2, 5);
+              R(px - 1, py - 1, 2, 2, '#ffffff');
+              break;
+            }
           }
         }
       }
       // kaiverrin
       if (F.uiOn && inArea()) {
         const mx = S.input.x, my = S.input.y;
-        for (let k = 1; k <= 7; k++) R(mx + k, my - k, 1, 1, '#c8ccd8');
+        for (let k = 1; k <= 7; k++) {
+          R(mx + k + 1, my - k + 1, 1, 1, '#140c08');
+          R(mx + k, my - k, 1, 1, '#d8dce8');
+        }
         for (let k = 8; k <= 13; k++) R(mx + k - 1, my - k - 1, 3, 3, '#8a5a30');
-        R(mx, my, 1, 1, this.zone === 'fast' ? '#ff9a4a' : '#ffffff');
+        R(mx - 1, my - 1, 4, 4, '#140c08');
+        R(mx, my, 2, 2, this.zone === 'fast' ? '#ff7a4a' : this.zone === 'good' ? '#9fe07a' : '#ffffff');
       }
       if (this.zone === 'fast') txt('Liian nopea!', 258, 48, { align: 'center', color: '#ffd27a' });
       else if (this.needRelease) txt('Päästä irti ja aloita uudelleen', 258, 48, { align: 'center', color: '#ff9a6a' });

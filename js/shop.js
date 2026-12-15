@@ -272,7 +272,7 @@
   // ------------------------------------------------------------------
   // Reseptit (S.data.knows / learn / stagesFor / recipeList; puolustavat fallbackit)
   // ------------------------------------------------------------------
-  const DEFAULT_RECIPES = ['nails', 'horseshoe', 'axe', 'sword', 'iron', 'steel', 'bronze', 'silver'];
+  const DEFAULT_RECIPES = ['nails', 'horseshoe', 'iron', 'steel', 'bronze', 'silver'];
   const STAGE_NAMES = {
     material: 'Materiaali', heat: 'Ahjo', hammer: 'Vasarointi', shape: 'Muotoilu', quench: 'Karkaisu',
     grind: 'Hionta', weld: 'Takohitsaus', fold: 'Kerrostus', dish: 'Kupuntaonta', rivet: 'Niittaus',
@@ -584,15 +584,6 @@
       o.repair = true;
       if (!o.material) o.material = mats.length ? S.pick(mats).id : 'iron';
     }
-    o.secretWish = null;
-    o.secretRevealed = false;
-    o.asked = { purpose: false, budget: false, rumor: false };
-    o.budgetHint = null;
-    if (!o.repair) {
-      const finalItem = itemObj(o.item);
-      const swPool = (finalItem.wishes || []).filter((w) => W[w] && w !== o.wish);
-      if (swPool.length && Math.random() < 0.65) o.secretWish = S.pick(swPool);
-    }
     return o;
   }
 
@@ -726,12 +717,6 @@
   function acceptOrder() {
     const o = sh.order;
     if (!o || sh.phase !== 'order') return;
-    if (o.secretRevealed && o.secretWish) {
-      const ws = [];
-      if (o.wish) ws.push(o.wish);
-      if (ws.indexOf(o.secretWish) < 0) ws.push(o.secretWish);
-      o.wishes = ws;
-    }
     sfx('whoosh');
     sh.phase = 'forging';
     sh.moneyAtAccept = S.state.money;
@@ -811,20 +796,13 @@
     sat = clamp(sat, 0, 1);
     let offer = Math.max(1, Math.round(fair * S.rand(0.85, 0.95)));
     let ceiling = Math.max(offer, fair * (0.98 + 0.4 * sat - 0.3 * tough) * S.rand(0.97, 1.03));
-    const swsc = (o.secretRevealed && o.secretWish) ? wishScoreOf(o.secretWish, res, it) : null;
-    let secretBonus = false;
-    if (swsc != null && swsc >= 0.7) {
-      secretBonus = true;
-      offer = Math.max(1, Math.round(offer * 1.18));
-      ceiling *= 1.18;
-    }
     const ev = activeEvent();
     const evMood = (ev && ev.haggleMood) || 0;
     const mood = clamp(0.68 + 0.32 * sat - 0.16 * tough - (late ? 0.18 : 0) - (wrongMat ? 0.18 : 0) + evMood, 0.25, 1.0);
     const minPrice = Math.max(1, Math.round(offer * 0.72));
     const maxPrice = Math.max(offer + 4, Math.round(Math.max(fair * 1.55, ceiling * 1.38)));
     sh.hag = {
-      res, q, wsc, swsc, secretBonus, wrongMat, late, fair, sat, tough, offer, initialOffer: offer, ceiling,
+      res, q, wsc, wrongMat, late, fair, sat, tough, offer, initialOffer: offer, ceiling,
       mood, minPrice, maxPrice, ask: offer, drag: false,
       round: 0, anger: 0, greedy: false, done: false, final: false,
       pitchUsed: false, pitchLabel: '',
@@ -856,12 +834,6 @@
         else if (wsc <= 0.3) parts.push('Kylläpä siinä kesti.');
       } else if (wsc >= 0.6) parts.push('Ja tosiaan ' + adj + ', kuten pyysin!');
       else if (wsc <= 0.3) parts.push('Pyysin, että se olisi ' + adj + '. Ei ihan sitä.');
-    }
-    if (secretBonus) {
-      const swW = (D().WISHES || {})[o.secretWish] || {};
-      const swAdj = lower(wishLabel(o.secretWish));
-      if (swW.want === 'time') parts.push('Ja muistit vielä kiireenikin! Maksan tästä mielelläni lisää.');
-      else parts.push('Ja huomasit vielä salaisen toiveeni: ' + swAdj + '! Maksan tästä mielelläni lisää.');
     }
     if (wrongMat) {
       const m = matObj(o.material);
@@ -1343,7 +1315,7 @@
         outcome = 'master';
         reward = 800;
         repDelta = 25;
-        unlockedGold = learn('gold');
+        unlockedGold = false;
         st.royalTitle = 'Kuninkaan kruunuseppä';
         o.customer.mood = 'happy';
         sfx('fanfare');
@@ -1358,7 +1330,7 @@
         outcome = 'passed';
         reward = 450;
         repDelta = 12;
-        unlockedGold = learn('gold');
+        unlockedGold = false;
         o.customer.mood = 'happy';
         sfx('happy');
         sfx('coin');
@@ -1632,6 +1604,7 @@
 
     const st = S.state;
     if (!st) return;
+    if (S.devTestActive) return;
     const sc = S.scene;
     if (sc !== 'shop' && sc !== 'forge') return;
     if (sc === 'shop' && (sh.menu || cfg.open || eventOpen())) return;   // tauko / asetukset / uutiset: aika seisoo
@@ -2319,7 +2292,7 @@
     const o = sh.order;
     const rightCardOpen = ph === 'mshop' || ph === 'order' || ph === 'deliver' || ph === 'haggle'
       || ph === 'kingJudge' || ph === 'specialJudge' || ph === 'farewell';
-    const bottomPanelOpen = ph === 'mshop' || ph === 'order' || ph === 'deliver' || ph === 'haggle';
+    const bottomPanelOpen = ph === 'mshop' || ph === 'haggle';
     const hasCustomer = !!(o && ph !== 'gap' && ph !== 'forging' && ph !== 'enter' && ph !== 'exit');
     return {
       scene: S.scene,
@@ -2595,10 +2568,7 @@
       if (sh.phase === 'order' && o) {
         if (o.king) drawKingOrderCard(ctx, o, interactive);
         else if (o.special) drawSpecialOrderCard(ctx, o, interactive);
-        else {
-          drawOrderCard(ctx, o, interactive);
-          if (!o.merchant) drawTalkPanel(ctx, o, interactive);
-        }
+        else drawOrderCard(ctx, o, interactive);
       } else if (sh.phase === 'kingJudge' && o && kj) {
         drawKingJudgePanel(ctx, o, kj, interactive);
       } else if (sh.phase === 'specialJudge' && o && sj) {
@@ -2662,8 +2632,7 @@
   }
 
   function drawOrderCard(ctx, o, interactive) {
-    const hasSecret = !!(o.secretRevealed && o.secretWish);
-    const x = CARD_X, y = CARD_Y, w = CARD_W, hgt = hasSecret ? CARD_H + 13 : CARD_H;
+    const x = CARD_X, y = CARD_Y, w = CARD_W, hgt = CARD_H;
     const it = itemObj(o.item);
     const m = matObj(o.material);
     S.panel(x, y, w, hgt, 'wood');
@@ -2681,10 +2650,6 @@
     row('Asiakas:', o.customer.type.name || '', rx, ry, rw); ry += step;
     row('Metalli:', m ? m.name : 'Sepän valinta', rx, ry, rw, m ? COL.gold : COL.light); ry += step;
     row('Toive:', o.wish ? wishLabel(o.wish) : 'Ei erityistä', rx, ry, rw, o.wish ? COL.gold : COL.muted); ry += step;
-    if (hasSecret) {
-      S.text('Salainen: ' + wishLabel(o.secretWish), rx, ry, { color: COL.gold });
-      ry += step;
-    }
     row('Työ:', o.repair ? 'Korjaus' : 'Uusi esine', rx, ry, rw);
     ry += step;
     const r = estimateRange(o);
@@ -2695,77 +2660,6 @@
       const en = sh.orderReady && !sh.skipFrame;
       if (S.button('shop_take', x + 8, by, 98, 24, 'Otan työn', { enabled: en, hotkey: 'Enter' }) && en) acceptOrder();
       if (S.button('shop_decline', x + 110, by, 94, 24, 'Kieltäydy', { enabled: en }) && en) declineOrder();
-    }
-  }
-
-  // Tilauskeskustelu tiskillä vasemmalla (order-vaihe normaaleille asiakkaille)
-  function drawTalkPanel(ctx, o, interactive) {
-    const x = 18, y = 268, w = 388, h = 68;
-    S.panel(x, y, w, h, 'dark');
-    S.text('Keskustele asiakkaan kanssa', x + 10, y + 8, { color: COL.gold });
-    if (o.budgetHint) {
-      const bCol = o.budgetHint === 'Avokätinen' ? COL.gold : o.budgetHint === 'Kohtuullinen' ? COL.light : COL.red;
-      S.text('Budjetti: ' + o.budgetHint, x + w - 10, y + 8, { align: 'right', color: bCol });
-    }
-    S.rect(x + 10, y + 20, w - 20, 1, 'rgba(255,235,210,0.12)');
-
-    o.asked = o.asked || { purpose: false, budget: false, rumor: false };
-    const en = interactive && sh.orderReady && !sh.skipFrame;
-    const bw = 118, bh = 28, gap = 8, bx0 = x + 9, by = y + 27;
-
-    if (S.button('talk_purpose', bx0, by, bw, bh, 'Mihin käyttöön?', { enabled: en && !o.asked.purpose, small: true }) && en && !o.asked.purpose) {
-      o.asked.purpose = true;
-      if (o.secretWish) {
-        o.secretRevealed = true;
-        sfx('pickup');
-        S.floatText('Salainen toive!', CX, 156, COL.gold);
-        const fbP = {
-          light: 'Kannan tätä mukanani pitkät päivät, kevyt olisi kullanarvoinen.',
-          sharp: 'Lähden susimetsään - terän on leikattava kerralla!',
-          durable: 'Tämä joutuu kovaan käyttöön, kestävyys on kaikkein tärkeintä.',
-          beautiful: 'Tulee juhlapöytään ja vieraiden nähtäväksi - kauneus ratkaisee.',
-          fast: 'Kärryt odottavat jo portilla, kiire on kova!',
-        };
-        say(L('talk.purpose.' + o.secretWish, [fbP[o.secretWish] || 'Toivoisin tästä jotain erityistä.']));
-      } else {
-        sfx('click');
-        say(L('talk.purpose.none', ['Ihan arkikäyttöön vain, peruslaatu riittää.']));
-      }
-    }
-
-    if (S.button('talk_budget', bx0 + bw + gap, by, bw, bh, 'Budjetti?', { enabled: en && !o.asked.budget, small: true }) && en && !o.asked.budget) {
-      o.asked.budget = true;
-      const b = o.budget != null ? o.budget : (o.customer && o.customer.type && o.customer.type.budget) || 1;
-      const tier = b >= 1.25 ? 'high' : b >= 0.95 ? 'mid' : 'low';
-      o.budgetHint = tier === 'high' ? 'Avokätinen' : tier === 'mid' ? 'Kohtuullinen' : 'Tiukka';
-      sfx('click');
-      const fbB = {
-        high: 'Rahasta ei ole pulaa, jos työ on mestarillista.',
-        mid: 'Maksan reilun hinnan kunnon työstä.',
-        low: 'Pussi on ohut, joten pidä kulut kurissa.',
-      };
-      say(L('talk.budget.' + tier, [fbB[tier]]));
-    }
-
-    if (S.button('talk_rumor', bx0 + (bw + gap) * 2, by, bw, bh, 'Kylän uutiset?', { enabled: en && !o.asked.rumor, small: true }) && en && !o.asked.rumor) {
-      o.asked.rumor = true;
-      const day = (S.state && S.state.day) || 1;
-      const kind = day === 9 ? 'king'
-        : (day === 2 || day === 4 || day === 6 || day === 8) ? 'merchant'
-          : (day === 1 || day === 3 || day === 5 || day === 7) ? 'special'
-            : 'general';
-      const fbR = {
-        king: 'Huomenna itse kuningas saapuu kylään! Koko pitäjä kohisee.',
-        merchant: 'Kiertelevän kauppiaan vaunut nähtiin jo sillan luona.',
-        special: 'Kylällä puhutaan, että huomenna pajaan saapuu merkkivieras.',
-        general: 'Kylällä riittää puhetta ja vilskettä kuten aina.',
-      };
-      say(L('talk.rumor.' + kind, [fbR[kind]]));
-      const c = o.customer;
-      const maxP = c.maxPatience || 1;
-      c.patience = Math.min(maxP, c.patience + maxP * 0.08);
-      sfx('click');
-      S.floatText('+8% kärsivällisyys', CX, 156, COL.green);
     }
   }
 
@@ -3105,10 +2999,6 @@
     if (o.repair) row('Työ:', 'korjaus', rx, ry, rw);
     else if (o.material) row('Metalli:', h.wrongMat ? 'väärä!' : 'oikea', rx, ry, rw, h.wrongMat ? COL.red : COL.green);
     else { const m = matObj(h.mat); row('Metalli:', m ? m.name : '-', rx, ry, rw); }
-    if (h.secretBonus && o.secretWish) {
-      ry += 12;
-      row('Salainen:', wishLabel(o.secretWish) + ' +18 %', rx, ry, rw, COL.gold);
-    }
     return ry + 12;
   }
 

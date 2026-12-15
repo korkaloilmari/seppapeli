@@ -743,6 +743,7 @@
       const mats = MATS();
       // seokset (recipe != null) vain jos resepti on opittu; tilattu metalli näytetään aina
       const known = (m, k) => {
+        if (F.order && F.order.devTest) return true;
         if (k === F.reqMat) return true;
         try { if (S.data && typeof S.data.knows === 'function') return !!S.data.knows(k); } catch (e) { /* oletus */ }
         return !m.recipe;
@@ -758,7 +759,7 @@
       F.units = clamp(F.uIdeal, F.uMin, F.uMax);
       this.applySel();
     },
-    locked(m) { return num(m.minRep, 0) > (st().rep || 0); },
+    locked(m) { return !(F.order && F.order.devTest) && num(m.minRep, 0) > (st().rep || 0); },
     applySel() { const m = this.list[this.sel]; if (m) { F.matId = m.id; F.mat = normMat(m); } },
     cardRect(i) {
       const n = this.list.length, rows = Math.max(1, Math.ceil(n / 2));
@@ -778,7 +779,7 @@
       if (v !== F.units) { F.units = v; sfx('click'); }
     },
     unitCost(m) {
-      if (!m) return 0;
+      if (!m || (F.order && F.order.devTest)) return 0;
       if (typeof S.matCost === 'function' && m.id) return S.matCost(m.id);
       return num(m.cost, 0);
     },
@@ -813,17 +814,22 @@
       for (let i = 0; i < this.list.length; i++) {
         const m = this.list[i], nm = normMat(m), r = this.cardRect(i);
         const lock = this.locked(m), sel = i === this.sel;
-        // 5-6 metallia (opitut seokset) -> kolme riviä matalampia kortteja
+        // 5-7 metallia (opitut seokset / reseptitesti) -> 3-4 riviä tiiviimpiä kortteja
+        const tiny = r.h < 78;
         const cp = r.h < 100;
-        const L = cp ? { name: 5, ingot: 20, cost: 22, st0: 32, sdy: 9, win: 70 } : { name: 8, ingot: 24, cost: 28, st0: 41, sdy: 11, win: 86 };
+        const L = tiny
+          ? { name: 4, ingot: 16, cost: 14, st0: 24, sdy: 8, win: -1 }
+          : cp
+            ? { name: 5, ingot: 20, cost: 22, st0: 32, sdy: 9, win: 70 }
+            : { name: 8, ingot: 24, cost: 28, st0: 41, sdy: 11, win: 86 };
         S.panel(r.x, r.y, r.w, r.h, sel ? 'paper' : 'wood');
         const tc = sel ? '#2a1a10' : '#f4e9d8', sh = !sel, sub = sel ? '#6a4424' : '#e8c890';
-        txt((i + 1) + '. ' + nm.name, r.x + 9, r.y + L.name, { color: tc, scale: 2, shadow: sh });
+        txt((i + 1) + '. ' + nm.name, r.x + 9, r.y + L.name, { color: tc, scale: tiny ? 1 : 2, shadow: sh });
         if (!sprIngot(r.x + r.w - 30, r.y + L.ingot, nm.id, 0, 1)) drawIngotBlock(r.x + r.w - 30, r.y + L.ingot, 30, 10, nm.id, 0);
         const curCost = this.unitCost(m);
         const baseCost = num(nm.cost, 0);
         const costCol = curCost < baseCost ? (sel ? '#2c6e1e' : '#8be068') : curCost > baseCost ? (sel ? '#9e2618' : '#ff8a68') : sub;
-        const costTag = curCost < baseCost ? ' (-50 %)' : curCost > baseCost ? ' (+40 %)' : '';
+        const costTag = (F.order && F.order.devTest) ? ' (ilmainen)' : curCost < baseCost ? ' (-50 %)' : curCost > baseCost ? ' (+40 %)' : '';
         txt(fm(curCost) + ' / harkko' + costTag, r.x + 9, r.y + L.cost, { color: costCol, shadow: sh });
         STAT_ROWS.forEach((row, k) => {
           const yy = r.y + L.st0 + k * L.sdy;
@@ -831,12 +837,14 @@
           S.bar(r.x + 62, yy + 1, r.w - 74, 5, nm.props[row[1]] / row[3], row[2], sel ? '#c8b496' : '#1a1110');
         });
         // takomisikkuna lämpöasteikolla
-        const yy = r.y + L.win, bx = r.x + 62, bw = r.w - 74;
-        txt('Ikkuna', r.x + 9, yy, { color: tc, shadow: sh });
-        for (let k = 0; k < bw; k += 2) S.rect(bx + k, yy + 1, 2, 5, heatCol(k / bw));
-        const wx0 = bx + nm.heat.lo * bw, wx1 = bx + nm.heat.hi * bw;
-        outline(wx0, yy - 1, Math.max(2, wx1 - wx0), 9, sel ? '#2a1a10' : '#ffffff');
-        S.rect(bx + nm.burn * bw, yy - 1, 1, 9, '#ff3a2a');
+        if (L.win >= 0) {
+          const yy = r.y + L.win, bx = r.x + 62, bw = r.w - 74;
+          txt('Ikkuna', r.x + 9, yy, { color: tc, shadow: sh });
+          for (let k = 0; k < bw; k += 2) S.rect(bx + k, yy + 1, 2, 5, heatCol(k / bw));
+          const wx0 = bx + nm.heat.lo * bw, wx1 = bx + nm.heat.hi * bw;
+          outline(wx0, yy - 1, Math.max(2, wx1 - wx0), 9, sel ? '#2a1a10' : '#ffffff');
+          S.rect(bx + nm.burn * bw, yy - 1, 1, 9, '#ff3a2a');
+        }
         if (r.h >= 110) {
           const dsc = m.desc ? S.wrap(m.desc, r.w - 18)[0] : '';
           txt(dsc, r.x + 9, r.y + 100, { color: sel ? '#6a4424' : '#b8a080', shadow: sh });
@@ -1696,7 +1704,7 @@
   const SLOW_V = 40, FAST_V = 280;
   PH.grind = {
     key: 'grind', label: 'Hionta', station: 'grind',
-    help: ['Vedä terää kiveä vasten hiiri pohjassa tasaisella vauhdilla koko terän matkalta. Älä viivy yhdessä kohdassa: terä ylikuumenee ja pehmenee.',
+    help: ['Vedä terää kiveä vasten tasaisella vauhdilla. Älä hio yli 100-viivan tai terä menee rikki! Älä myöskään viivy yhdessä kohdassa.',
       'Hiiri pohjassa + liike terän päällä: hio | Enter: valmis | Esc: luovu'],
     enter() {
       // uudet hiottavat esineet: terä esineen edge-pisteistä tai johdettuna kuviosta
@@ -1711,7 +1719,7 @@
       const groups = {};
       for (const p of e) { const k = this.axis === 'x' ? p.x : p.y; (groups[k] = groups[k] || []).push(p); }
       const keys = Object.keys(groups).map(Number).sort((a, b) => a - b);
-      this.segs = keys.map((k) => ({ u: k, cells: groups[k], sharp: 0.08, heat: 0, burnt: false }));
+      this.segs = keys.map((k) => ({ u: k, cells: groups[k], sharp: 0.08, heat: 0, burnt: false, broken: false }));
       this.cells = [];
       this.segs.forEach((s, i) => s.cells.forEach((c) => this.cells.push({ x: c.x, y: c.y, seg: i })));
       // Hiomakivi on taustassa (drawWorkshopBG 'grind'). Kappale joko kiven yläpuolelle
@@ -1729,11 +1737,16 @@
       }
       this.speed = 0; this.lastM = null; this.contact = -1; this.zone = '';
       this.good = 0; this.fast = 0; this.slow = 0; this.rough = 0; this.wheelA = 0;
-      this.loopOn = false;
+      this.loopOn = false; this.shattered = false; this.endT = -1;
       F.h = Math.min(F.h, 0.1);
     },
     update(dt) {
       this.wheelA += dt * 7;
+      if (this.endT >= 0) {
+        this.endT -= dt;
+        if (this.endT <= 0) this.finish();
+        return;
+      }
       const mx = S.input.x, my = S.input.y;
       if (this.lastM && dt > 0) {
         const v = Math.hypot(mx - this.lastM.x, my - this.lastM.y) / dt;
@@ -1762,8 +1775,26 @@
           const s = this.segs[this.contact + k];
           if (!s) continue;
           const w = k ? 0.45 : 1;
-          const cap = s.burnt ? 0.55 : 1;
-          s.sharp = Math.min(cap, s.sharp + rate * w * dt * Math.max(0, cap - s.sharp));
+          if (s.burnt) {
+            s.sharp = Math.min(0.55, s.sharp + rate * w * dt * 0.45 * Math.max(0, 0.55 - s.sharp));
+            continue;
+          }
+          const step = rate * w * dt * (s.sharp < 0.80 ? 0.46 : 0.22);
+          if (k !== 0) {
+            // Naapurisegmentit pysähtyvät 0.98:aan; vain suoraan hiottu kohta voi ylittää 100-viivan
+            s.sharp = Math.min(Math.max(s.sharp, 0.98), s.sharp + step);
+          } else {
+            s.sharp = Math.min(1.22, s.sharp + step);
+            if (s.sharp > 1.005 && !s.broken) {
+              s.broken = true;
+              const c0 = s.cells[0];
+              const bx = L.gx + (c0.x + 0.5) * L.cs, by = L.gy + (c0.y + 0.5) * L.cs;
+              addFlaw('Rikkinäinen terä', bx, by - 10);
+              floatT('Terä rikki!', bx, by - 22, '#ff4a3a');
+              sfx('crack'); shake(4);
+              burst(bx, by, 14, { colors: ['#d8dce8', '#686e7a', '#ff5a4a'], speed: 120, life: 0.45, gravity: 240 });
+            }
+          }
         }
         const seg = this.segs[this.contact];
         seg.heat += dt * (zone === 'slow' ? 1.25 : zone === 'good' ? 0.3 : 0.12);
@@ -1775,12 +1806,21 @@
         for (let i = 0; i < n; i++) {
           spawn({ x: px + rnd(-2, 2), y: py + rnd(-2, 2), vx: rnd(60, 190) * (Math.random() < 0.8 ? 1 : -0.4), vy: rnd(-110, -20), life: rnd(0.25, 0.5), color: SPARKS[Math.floor(Math.random() * SPARKS.length)], size: 1, gravity: 260, drag: 0.8 });
         }
-        if (seg.heat >= 1 && !seg.burnt) {
+        if (seg.heat >= 1 && !seg.burnt && !seg.broken) {
           seg.burnt = true;
           seg.sharp = Math.min(seg.sharp, 0.55);
           addFlaw('Ylikuumentunut terä', px, py - 12);
           floatT('Sininen läikkä!', px, py - 24, '#6eaaff');
           sfx('sizzle'); shake(2);
+        }
+        const brokenN = this.segs.filter((s) => s.broken).length;
+        if (brokenN >= Math.max(3, Math.ceil(this.segs.length * 0.35)) && !this.shattered) {
+          this.shattered = true;
+          this.endT = 0.9;
+          loop('grind', false); this.loopOn = false;
+          floatT('Terä hajosi!', 258, 90, '#ff4a3a');
+          sfx('crack'); shake(6);
+          return;
         }
         if (zone !== 'slow' && Math.random() < dt * 40) {
           const CP = stn('grind').contact;
@@ -1794,20 +1834,25 @@
       for (let i = 0; i < this.segs.length; i++) if (i !== this.contact) this.segs[i].heat = Math.max(0, this.segs[i].heat - dt * 0.45);
       if (key('Enter') || key('NumpadEnter')) this.finish();
     },
-    mean() { return this.segs.reduce((a, s) => a + s.sharp, 0) / Math.max(1, this.segs.length); },
+    effSharp(s) { return s.broken ? 0 : Math.min(1, s.sharp); },
+    mean() { return this.segs.reduce((a, s) => a + this.effSharp(s), 0) / Math.max(1, this.segs.length); },
     finish() {
       if (F.mode !== 'phase') return;
       loop('grind', false); this.loopOn = false;
       const mean = this.mean();
-      const sd = Math.sqrt(this.segs.reduce((a, s) => a + (s.sharp - mean) * (s.sharp - mean), 0) / Math.max(1, this.segs.length));
+      const sd = Math.sqrt(this.segs.reduce((a, s) => { const d = this.effSharp(s) - mean; return a + d * d; }, 0) / Math.max(1, this.segs.length));
       const contactT = this.good + this.fast + this.slow;
       const even = clamp(1 - sd * 2.2, 0, 1) * (1 - Math.min(0.35, (this.rough / (contactT + 1)) * 0.5));
       const polish = contactT > 0 ? (this.good / contactT) * mean : 0;
       const burnt = this.segs.filter((s) => s.burnt).length;
-      const score = 100 * (0.62 * mean + 0.23 * even + 0.15 * polish) + 6 - Math.min(30, burnt * 5);
+      const broken = this.segs.filter((s) => s.broken).length;
+      const brokenPen = this.shattered ? 65 : Math.min(55, broken * 16);
+      const score = clamp(100 * (0.62 * mean + 0.23 * even + 0.15 * polish) + 6 - Math.min(30, burnt * 5) - brokenPen, 0, 100);
       F.sharpMean = mean; F.polish = polish; F.even = even;
       if (even < 0.55) addFlaw('Epätasainen terä');
-      const notes = ['Terävyys ' + pct(mean) + ', tasaisuus ' + pct(even), 'Kiilto ' + pct(polish) + (burnt ? ', ylikuumentuneita ' + burnt : '')];
+      const notes = ['Terävyys ' + pct(mean) + ', tasaisuus ' + pct(even)];
+      if (broken) notes.push('Rikkinäisiä kohtia ' + broken + ' (yli 100-viivan!)');
+      else notes.push('Kiilto ' + pct(polish) + (burnt ? ', ylikuumentuneita ' + burnt : ''));
       endPhase('grind', score, notes);
     },
     draw() {
@@ -1819,45 +1864,65 @@
       for (const c of this.cells) {
         const s = this.segs[c.seg];
         const px = L.gx + c.x * cs, py = L.gy + c.y * cs;
-        if (s.burnt) S.rect(px, py, cs, cs, 'rgba(70,110,255,0.65)');
+        if (s.broken) {
+          S.rect(px, py, cs, cs, 'rgba(210,40,32,0.78)');
+          if (cs >= 4) S.rect(px + 1, py + 1, cs - 2, cs - 2, '#1a0c0a');
+          outline(px, py, cs, cs, '#ff5a4a');
+        } else if (s.burnt) S.rect(px, py, cs, cs, 'rgba(70,110,255,0.65)');
         else {
-          S.rect(px, py, cs, cs, 'rgba(255,255,255,' + (0.08 + 0.6 * s.sharp).toFixed(2) + ')');
+          S.rect(px, py, cs, cs, 'rgba(255,255,255,' + (0.08 + 0.6 * Math.min(1, s.sharp)).toFixed(2) + ')');
           if (s.heat > 0.05) S.rect(px, py, cs, cs, 'rgba(255,110,40,' + Math.min(0.7, s.heat * 0.7).toFixed(2) + ')');
+          if (s.sharp >= 0.94 && Math.sin(F.t * 10 + c.seg) > 0) outline(px, py, cs, cs, '#ffe070');
         }
-        if (s.sharp < 0.5 && Math.sin(F.t * 5 + c.seg * 0.4) > 0.6) outline(px, py, cs, cs, 'rgba(255,214,120,0.6)');
+        if (!s.broken && s.sharp < 0.5 && Math.sin(F.t * 5 + c.seg * 0.4) > 0.6) outline(px, py, cs, cs, 'rgba(255,214,120,0.6)');
       }
-      if (this.contact >= 0) {
+      if (this.contact >= 0 && !this.shattered) {
         const s = this.segs[this.contact];
-        for (const c of s.cells) outline(L.gx + c.x * cs - 1, L.gy + c.y * cs - 1, cs + 2, cs + 2, '#fff6c8');
+        for (const c of s.cells) outline(L.gx + c.x * cs - 1, L.gy + c.y * cs - 1, cs + 2, cs + 2, s.broken ? '#ff5a4a' : '#fff6c8');
         // kosketusviiva kiveen
         dotLine(S.input.x, S.input.y, CP.x, CP.y, 'rgba(255,216,96,0.5)', 4);
       }
       rightPanel('Hionta');
       const mean = this.mean();
+      const burnt = this.segs.filter((s) => s.burnt).length;
+      const broken = this.segs.filter((s) => s.broken).length;
       label('Terävyys', 64);
-      txt(pct(mean), 622, 61, { align: 'right', scale: 2, color: mean >= 0.85 ? '#9fe07a' : '#ffd27a' });
-      // osittainen terävyys
-      const n = this.segs.length, bw = 142 / Math.max(1, n);
-      S.rect(480, 80, 142, 30, '#1a1110');
-      this.segs.forEach((s, i) => {
-        const hgt = Math.round(28 * s.sharp);
-        const col = s.burnt ? '#6e8aff' : s.heat > 0.6 ? '#ff7a3a' : s.sharp >= 0.85 ? '#9fe07a' : '#d8c8a8';
-        S.rect(480 + i * bw, 109 - hgt, Math.max(1, bw - 1), hgt, col);
+      txt(this.shattered ? 'RIKKI!' : pct(mean), 622, 61, {
+        align: 'right', scale: 2,
+        color: this.shattered || broken > 0 ? '#ff5a4a' : mean >= 0.85 ? '#9fe07a' : '#ffd27a',
       });
-      S.rect(480, 109 - Math.round(28 * 0.85), 142, 1, 'rgba(159,224,122,0.6)');
+      // osittainen terävyys (asteikko 0..1.22, 100-viiva punaisen vaara-alueen rajalla)
+      const n = this.segs.length, bw = 142 / Math.max(1, n);
+      const maxS = 1.22, gTop = 78, gH = 34, gBot = gTop + gH - 1;
+      const y100 = gBot - Math.round((gH - 2) * (1.0 / maxS));
+      const y85 = gBot - Math.round((gH - 2) * (0.85 / maxS));
+      S.rect(480, gTop, 142, gH, '#1a1110');
+      S.rect(480, gTop, 142, Math.max(1, y100 - gTop), 'rgba(215,42,32,0.28)');
+      S.rect(480, y85, 142, 1, 'rgba(159,224,122,0.32)');
+      this.segs.forEach((s, i) => {
+        const hgt = Math.round((gH - 2) * clamp(s.sharp / maxS, 0, 1));
+        const col = s.broken ? '#ff4236' : s.burnt ? '#6e8aff' : s.heat > 0.6 ? '#ff7a3a' : s.sharp >= 0.94 ? '#ffe070' : s.sharp >= 0.85 ? '#9fe07a' : '#d8c8a8';
+        S.rect(480 + i * bw, gBot - hgt, Math.max(1, bw - 1), hgt, col);
+      });
+      // 100-viiva (ylitys rikkoo terän)
+      S.rect(480, y100, 142, 1, '#ff6e5a');
+      txt('100', 621, gTop, { align: 'right', color: '#ff9a8a' });
+
       label('Vauhti', 118);
       S.rect(480, 129, 142, 8, '#1a1110');
       const vmax = 400;
       S.rect(480 + (SLOW_V / vmax) * 142, 129, ((FAST_V - SLOW_V) / vmax) * 142, 8, 'rgba(127,224,122,0.35)');
       S.rect(480 + clamp(this.speed / vmax, 0, 1) * 141, 127, 2, 12, this.contact >= 0 ? '#ffe08a' : '#8a7a60');
-      const zt = this.zone === 'good' ? ['Hyvä tahti', '#9fe07a'] : this.zone === 'slow' ? ['Liian hidas - kuumenee!', '#ff7a3a'] : this.zone === 'fast' ? ['Liian nopea - epätasainen', '#ffd27a'] : ['Paina ja vedä terää', '#8a7a60'];
+      const zt = this.shattered ? ['Terä hajosi!', '#ff4a3a'] : this.zone === 'good' ? ['Hyvä tahti', '#9fe07a'] : this.zone === 'slow' ? ['Liian hidas - kuumenee!', '#ff7a3a'] : this.zone === 'fast' ? ['Liian nopea - epätasainen', '#ffd27a'] : ['Paina ja vedä terää', '#8a7a60'];
       txt(zt[0], 480, 144, { color: zt[1] });
       const ct = this.good + this.fast + this.slow;
       label('Kiilto', 160);
       S.bar(480, 170, 142, 5, ct > 0 ? (this.good / ct) * mean : 0, '#c8d8f0');
-      const burnt = this.segs.filter((s) => s.burnt).length;
-      if (burnt) txt('Siniset läikät: ' + burnt, 480, 182, { color: '#6e8aff' });
-      if (btn('g_done', 480, 270, 142, 22, 'Valmis (Enter)')) this.finish();
+      let wy = 182;
+      if (broken) { txt('Rikki (yli 100): ' + broken, 480, wy, { color: '#ff5a4a' }); wy += 11; }
+      if (burnt) { txt('Siniset läikät: ' + burnt, 480, wy, { color: '#6e8aff' }); wy += 11; }
+      if (!broken) txt('Yli 100-viivan = rikki!', 480, wy + 2, { color: '#c89a78' });
+      if (btn('g_done', 480, 270, 142, 22, 'Valmis (Enter)', { enabled: !this.shattered })) this.finish();
     },
   };
 
@@ -1980,10 +2045,10 @@
 
   const FLAW_PEN = {
     'Palanut kohta': 10, 'Hiushalkeama': 12, 'Karkea raerakenne': 5, 'Hauras karkaisu': 8, 'Pehmeä karkaisu': 6,
-    'Sammutushalkeama': 15, 'Ylikuumentunut terä': 7, 'Epätasainen terä': 4, 'Vajaa muoto': 6, 'Purseita': 4,
+    'Sammutushalkeama': 15, 'Ylikuumentunut terä': 7, 'Epätasainen terä': 4, 'Rikkinäinen terä': 14, 'Vajaa muoto': 6, 'Purseita': 4,
   };
   // Kestävyyssakot (vanhat) + flawPenalty-rekisteröidyt
-  const DUR_PEN = { 'Hiushalkeama': 20, 'Sammutushalkeama': 25, 'Palanut kohta': 12, 'Hauras karkaisu': 10, 'Karkea raerakenne': 6, 'Vajaa muoto': 5 };
+  const DUR_PEN = { 'Hiushalkeama': 20, 'Sammutushalkeama': 25, 'Palanut kohta': 12, 'Hauras karkaisu': 10, 'Karkea raerakenne': 6, 'Rikkinäinen terä': 18, 'Vajaa muoto': 5 };
   // scoreWeight-rekisteri tuntemattomille pisteavaimille: key -> { w, affects }
   const SCORE_W = {};
   const AFF_KEYS = ['durability', 'beauty', 'sharpness'];
@@ -2229,15 +2294,18 @@
     if (F.reqMat && F.reqMat !== F.matId) { txt('Eri metalli kuin tilattiin!', x, yy, { color: '#ff7a6a' }); yy += 10; }
     const royal = !!(F.order && F.order.royal);
     const special = !!(F.order && F.order.special);
+    const devTest = !!(F.order && F.order.devTest);
     const supplied = !!(F.order && F.order.suppliedMaterial);
-    const costTxt = supplied
-      ? (royal ? '   Kuninkaan kulta ja jalokivet' : '   Tilaajan materiaali')
-      : (F.cost ? '   Materiaalit ' + fm(F.cost) : '');
-    txt('Aika ' + fmtTime(F.time) + costTxt, x, 236, { color: supplied ? '#e8c890' : '#c8b08a' });
+    const costTxt = devTest
+      ? '   Reseptitesti (ilmainen)'
+      : supplied
+        ? (royal ? '   Kuninkaan kulta ja jalokivet' : '   Tilaajan materiaali')
+        : (F.cost ? '   Materiaalit ' + fm(F.cost) : '');
+    txt('Aika ' + fmtTime(F.time) + costTxt, x, 236, { color: (supplied || devTest) ? '#e8c890' : '#c8b08a' });
     if (F.reheats) txt('Uudelleenkuumennuksia ' + F.reheats, x, 248, { color: '#8a7a60' });
     if (r.heatPen > 0) txt('Lämpöalueen ylitys -' + r.heatPen + ' p', x, F.reheats ? 258 : 248, { color: '#ff9a3a' });
-    const btnX = royal || special ? 420 : 440, btnW = royal || special ? 196 : 176;
-    const btnLbl = royal ? 'Esittele kuninkaalle (Enter)' : special ? 'Esittele tilaajalle (Enter)' : 'Vie asiakkaalle (Enter)';
+    const btnX = devTest || royal || special ? 420 : 440, btnW = devTest || royal || special ? 196 : 176;
+    const btnLbl = devTest ? 'Takaisin testiin (Enter)' : royal ? 'Esittele kuninkaalle (Enter)' : special ? 'Esittele tilaajalle (Enter)' : 'Vie asiakkaalle (Enter)';
     if (S.button('f_deliver', btnX, 268, btnW, 24, btnLbl, { enabled: F.sumT > 0.4 }) && F.sumT > 0.4) deliver();
   }
 
@@ -2257,12 +2325,14 @@
     S.rect(0, 20, S.W, S.H - 20, 'rgba(6,4,3,0.62)');
     const royal = !!(F.order && F.order.royal);
     const special = !!(F.order && F.order.special);
+    const devTest = !!(F.order && F.order.devTest);
     const w = royal || special ? 304 : 280, h = royal || special ? 116 : 104, x = (S.W - w) / 2, y = royal || special ? 112 : 118;
     S.panel(x, y, w, h, 'stone');
-    txt('Luovu työstä?', S.W / 2, y + 12, { align: 'center', scale: 2, color: '#ffe8b0' });
-    const msg = royal ? 'Kuningas ei suvaitse luovuttamista! Haaste päättyy tappioon.'
-      : special ? 'Erikoishaaste epäonnistuu, jos luovut työstä.'
-        : (F.cost > 0 ? 'Materiaalit (' + fm(F.cost) + ') menetetään.' : 'Asiakas jää ilman tilaustaan.');
+    txt(devTest ? 'Lopeta testi?' : 'Luovu työstä?', S.W / 2, y + 12, { align: 'center', scale: 2, color: '#ffe8b0' });
+    const msg = devTest ? 'Palataan Dev Moden reseptitestiin.'
+      : royal ? 'Kuningas ei suvaitse luovuttamista! Haaste päättyy tappioon.'
+        : special ? 'Erikoishaaste epäonnistuu, jos luovut työstä.'
+          : (F.cost > 0 ? 'Materiaalit (' + fm(F.cost) + ') menetetään.' : 'Asiakas jää ilman tilaustaan.');
     const lines = S.wrap(msg, w - 24).slice(0, 2);
     lines.forEach((l, i) => txt(l, S.W / 2, y + 35 + i * 10, { align: 'center', color: royal || special ? '#ff9a7a' : '#e8dcc8' }));
     txt('Esc: jatka takomista', S.W / 2, y + 38 + lines.length * 10, { align: 'center', color: '#8a7a60' });
@@ -2427,11 +2497,14 @@
         drawSummary(ctx);
         const royal = !!(F.order && F.order.royal);
         const special = !!(F.order && F.order.special);
-        drawHelp(royal
-          ? ['Kruunu on valmis! Esittele työsi kuninkaalle ja ota vastaan hänen tuomionsa.', 'Enter: esittele kuninkaalle']
-          : special
-            ? ['Erikoistyö on valmis! Esittele työsi tilaajalle arvioitavaksi.', 'Enter: esittele tilaajalle']
-            : ['Valmis! Tarkista esine ja vie se asiakkaalle. Hinnasta tingitään vasta kun asiakas on nähnyt työn.', 'Enter: vie asiakkaalle']);
+        const devTest = !!(F.order && F.order.devTest);
+        drawHelp(devTest
+          ? ['Reseptitesti valmis! Tarkista laatu ja palaa kokeilemaan seuraavaa reseptiä.', 'Enter: takaisin reseptitestiin']
+          : royal
+            ? ['Kruunu on valmis! Esittele työsi kuninkaalle ja ota vastaan hänen tuomionsa.', 'Enter: esittele kuninkaalle']
+            : special
+              ? ['Erikoistyö on valmis! Esittele työsi tilaajalle arvioitavaksi.', 'Enter: esittele tilaajalle']
+              : ['Valmis! Tarkista esine ja vie se asiakkaalle. Hinnasta tingitään vasta kun asiakas on nähnyt työn.', 'Enter: vie asiakkaalle']);
       }
       if (F.finished) return;
       drawStageBar();
